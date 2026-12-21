@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <group
+        android:scaleX="0.92"
+        android:scaleY="0.92"
+        android:pivotX="54"
+        android:pivotY="54">
+
+        <!-- Window outline (monochrome themed icon) -->
+        <path
+            android:fillColor="#FF000000"
+            android:fillType="evenOdd"
+            android:pathData="M34,30 h44 a5,5 0 0,1 5,5 v36 a5,5 0 0,1 -5,5 h-44 a5,5 0 0,1 -5,-5 v-36 a5,5 0 0,1 5,-5 z M33,42 v29 a1,1 0 0,0 1,1 h44 a1,1 0 0,0 1,-1 v-29 z" />
+
+        <!-- Three menu lines -->
+        <path
+            android:fillColor="#FF000000"
+            android:pathData="M37,48 h37 a1.8,1.8 0 0,1 0,3.6 h-37 a1.8,1.8 0 0,1 0,-3.6 z" />
+        <path
+            android:fillColor="#FF000000"
+            android:pathData="M49,56.2 h15 a1.8,1.8 0 0,1 0,3.6 h-15 a1.8,1.8 0 0,1 0,-3.6 z" />
+        <path
+            android:fillColor="#FF000000"
+            android:pathData="M51,64.4 h19 a1.8,1.8 0 0,1 0,3.6 h-19 a1.8,1.8 0 0,1 0,-3.6 z" />
+
+        <!-- Bottom-left 6-tooth gear -->
+        <group
+            android:translateX="36"
+            android:translateY="68">
+            <path android:fillColor="#FF000000" android:pathData="M8,-3 h6.2 a1.4,1.4 0 0,1 1.4,1.4 v3.2 a1.4,1.4 0 0,1 -1.4,1.4 h-6.2 z" />
+            <group android:rotation="60"><path android:fillColor="#FF000000" android:pathData="M8,-3 h6.2 a1.4,1.4 0 0,1 1.4,1.4 v3.2 a1.4,1.4 0 0,1 -1.4,1.4 h-6.2 z" /></group>
+            <group android:rotation="120"><path android:fillColor="#FF000000" android:pathData="M8,-3 h6.2 a1.4,1.4 0 0,1 1.4,1.4 v3.2 a1.4,1.4 0 0,1 -1.4,1.4 h-6.2 z" /></group>
+            <group android:rotation="180"><path android:fillColor="#FF000000" android:pathData="M8,-3 h6.2 a1.4,1.4 0 0,1 1.4,1.4 v3.2 a1.4,1.4 0 0,1 -1.4,1.4 h-6.2 z" /></group>
+            <group android:rotation="240"><path android:fillColor="#FF000000" android:pathData="M8,-3 h6.2 a1.4,1.4 0 0,1 1.4,1.4 v3.2 a1.4,1.4 0 0,1 -1.4,1.4 h-6.2 z" /></group>
+            <group android:rotation="300"><path android:fillColor="#FF000000" android:pathData="M8,-3 h6.2 a1.4,1.4 0 0,1 1.4,1.4 v3.2 a1.4,1.4 0 0,1 -1.4,1.4 h-6.2 z" /></group>
+            <path
+                android:fillColor="#FF000000"
+                android:fillType="evenOdd"
+                android:pathData="M0,-11.5 a11.5,11.5 0 1,1 0,23 a11.5,11.5 0 1,1 0,-23 z M0,-4.7 a4.7,4.7 0 1,0 0,9.4 a4.7,4.7 0 1,0 0,-9.4 z" />
+        </group>
+    </group>
+</vector>

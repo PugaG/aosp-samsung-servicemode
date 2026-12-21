@@ -1,0 +1,91 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK (API 35)
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-35 build-tools;35.0.0"
+
+      - name: Run C++ daemon unit tests
+        run: |
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror \
+            -I daemon/src \
+            daemon/tests/session_core_tests.cpp \
+            -lpthread -o /tmp/session_core_tests
+          /tmp/session_core_tests
+
+      - name: Verify prebuilt native binaries exist
+        run: |
+          test -f module/bin/servicemoded
+          test -f module/lib64/libservicemode_hidl_shim.so
+          test -f module/lib64/libservicemode_aidl_shim.so
+          chmod +x module/bin/servicemoded module/service.sh module/customize.sh
+
+      - name: Decode release keystore
+        env:
+          SM_KEYSTORE_BASE64: ${{ secrets.SM_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$SM_KEYSTORE_BASE64" ]; then
+            echo "ERROR: SM_KEYSTORE_BASE64 secret is not configured." >&2
+            exit 1
+          fi
+          echo "$SM_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+
+      - name: Build, sign release APK, pin cert, and pack module zip
+        env:
+          SM_KEYSTORE: ${{ runner.temp }}/release.keystore
+          SM_KEY_ALIAS: ${{ secrets.SM_KEY_ALIAS }}
+          SM_STORE_PASS: ${{ secrets.SM_STORE_PASS }}
+          SM_KEY_PASS: ${{ secrets.SM_KEY_PASS }}
+          SM_SKIP_NATIVE_BUILD: "1"
+        run: |
+          chmod +x scripts/build-app.sh scripts/build-release.sh
+          ./scripts/build-release.sh
+          cd build
+          sha256sum servicemode.apk servicemode-bridge.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Remove temporary keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore"
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            build/servicemode.apk
+            build/servicemode-bridge.zip
+            build/SHA256SUMS.txt
+          generate_release_notes: true
+
+      - name: Upload artifacts (manual dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: servicemode-release
+          path: |
+            build/servicemode.apk
+            build/servicemode-bridge.zip
+            build/SHA256SUMS.txt

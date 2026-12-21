@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK (API 35)
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-35 build-tools;35.0.0"
+
+      - name: Run C++ daemon unit tests
+        run: |
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror \
+            -I daemon/src \
+            daemon/tests/session_core_tests.cpp \
+            -lpthread -o /tmp/session_core_tests
+          /tmp/session_core_tests
+
+      - name: Run JVM protocol tests and build APK
+        run: |
+          chmod +x scripts/build-app.sh
+          ./scripts/build-app.sh

@@ -1,0 +1,16 @@
+# Build outputs and temporary artifacts
+build/
+*.keystore
+*.jks
+*.apk
+*.zip
+
+# Local reference headers/blobs (not part of the public release repo)
+reference/
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

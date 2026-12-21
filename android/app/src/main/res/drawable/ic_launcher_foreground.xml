@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Scaled and centered cleanly inside the 66dp adaptive-icon safe zone -->
+    <group
+        android:scaleX="0.92"
+        android:scaleY="0.92"
+        android:pivotX="54"
+        android:pivotY="54">
+
+        <!-- Main window card body (rounded bottom + top) -->
+        <path
+            android:fillColor="#FFF2F5F7"
+            android:pathData="M34,30 h44 a5,5 0 0,1 5,5 v36 a5,5 0 0,1 -5,5 h-44 a5,5 0 0,1 -5,-5 v-36 a5,5 0 0,1 5,-5 z" />
+
+        <!-- Top header bar (rounded top corners) -->
+        <path
+            android:fillColor="#FFB0BEC5"
+            android:pathData="M34,30 h44 a5,5 0 0,1 5,5 v7 h-54 v-7 a5,5 0 0,1 5,-5 z" />
+
+        <!-- Dark slate header pill indicator -->
+        <path
+            android:fillColor="#FF455A64"
+            android:pathData="M34,34.5 h9 a1.8,1.8 0 0,1 0,3.6 h-9 a1.8,1.8 0 0,1 0,-3.6 z" />
+
+        <!-- Three rounded horizontal menu/info lines -->
+        <path
+            android:fillColor="#FF90A4AE"
+            android:pathData="M35.5,48 h40 a1.8,1.8 0 0,1 0,3.6 h-40 a1.8,1.8 0 0,1 0,-3.6 z" />
+        <path
+            android:fillColor="#FF90A4AE"
+            android:pathData="M35.5,56.2 h28 a1.8,1.8 0 0,1 0,3.6 h-28 a1.8,1.8 0 0,1 0,-3.6 z" />
+        <path
+            android:fillColor="#FF90A4AE"
+            android:pathData="M35.5,64.4 h35 a1.8,1.8 0 0,1 0,3.6 h-35 a1.8,1.8 0 0,1 0,-3.6 z" />
+
+        <!-- 6-tooth ServiceMode gear overlapping bottom-left corner -->
+        <group
+            android:translateX="36"
+            android:translateY="68">
+            <!-- Tooth 1 (0 deg, right) -->
+            <path
+                android:fillColor="#FF607D8B"
+                android:pathData="M8,-3 h6.2 a1.4,1.4 0 0,1 1.4,1.4 v3.2 a1.4,1.4 0 0,1 -1.4,1.4 h-6.2 z" />
+            <!-- Tooth 2 (60 deg) -->
+            <group android:rotation="60">
+                <path
+                    android:fillColor="#FF607D8B"
+                    android:pathData="M8,-3 h6.2 a1.4,1.4 0 0,1 1.4,1.4 v3.2 a1.4,1.4 0 0,1 -1.4,1.4 h-6.2 z" />
+            </group>
+            <!-- Tooth 3 (120 deg) -->
+            <group android:rotation="120">
+                <path
+                    android:fillColor="#FF607D8B"
+                    android:pathData="M8,-3 h6.2 a1.4,1.4 0 0,1 1.4,1.4 v3.2 a1.4,1.4 0 0,1 -1.4,1.4 h-6.2 z" />
+            </group>
+            <!-- Tooth 4 (180 deg, left) -->
+            <group android:rotation="180">
+                <path
+                    android:fillColor="#FF607D8B"
+                    android:pathData="M8,-3 h6.2 a1.4,1.4 0 0,1 1.4,1.4 v3.2 a1.4,1.4 0 0,1 -1.4,1.4 h-6.2 z" />
+            </group>
+            <!-- Tooth 5 (240 deg) -->
+            <group android:rotation="240">
+                <path
+                    android:fillColor="#FF607D8B"
+                    android:pathData="M8,-3 h6.2 a1.4,1.4 0 0,1 1.4,1.4 v3.2 a1.4,1.4 0 0,1 -1.4,1.4 h-6.2 z" />
+            </group>
+            <!-- Tooth 6 (300 deg) -->
+            <group android:rotation="300">
+                <path
+                    android:fillColor="#FF607D8B"
+                    android:pathData="M8,-3 h6.2 a1.4,1.4 0 0,1 1.4,1.4 v3.2 a1.4,1.4 0 0,1 -1.4,1.4 h-6.2 z" />
+            </group>
+            <!-- Gear body -->
+            <path
+                android:fillColor="#FF607D8B"
+                android:pathData="M0,-11.5 a11.5,11.5 0 1,1 0,23 a11.5,11.5 0 1,1 0,-23 z" />
+            <!-- Gear inner hole -->
+            <path
+                android:fillColor="#FFF2F5F7"
+                android:pathData="M0,-4.7 a4.7,4.7 0 1,1 0,9.4 a4.7,4.7 0 1,1 0,-9.4 z" />
+        </group>
+    </group>
+</vector>

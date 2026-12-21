@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Light Mode palette matching Samsung ModemServiceMode (Theme.DeviceDefault.DayNight) -->
+    <color name="sm_window_bg">#FFFFFFFF</color>
+    <color name="sm_topbar_bg">#FFF2F2F2</color>
+    <color name="sm_title_text">#FF000000</color>
+    <color name="sm_row_text">#FF000000</color>
+    <color name="sm_row_bg">#FFFFFFFF</color>
+    <color name="sm_row_selectable_text">#FF000000</color>
+    <color name="sm_row_selectable_bg">#FFFFFFFF</color>
+    <color name="sm_row_selected_text">#FF000000</color>
+    <color name="sm_row_selected_bg">#FFDCE6F2</color>
+    <color name="sm_divider">#FFE0E0E0</color>
+    <color name="sm_list_selector">#FFE5EAF0</color>
+    <color name="sm_status_card_bg">#FFF2F2F2</color>
+    <color name="sm_status_card_text">#FF111111</color>
+    <color name="sm_input_hint_bg">#FFE8F0FE</color>
+    <color name="sm_input_hint_text">#FF1A56DB</color>
+    <color name="sm_badge_live">#FF1B5E20</color>
+    <color name="sm_badge_refresh">#FF1565C0</color>
+    <color name="sm_badge_warn">#FFC65102</color>
+</resources>

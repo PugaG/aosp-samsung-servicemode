@@ -1,0 +1,68 @@
+# Minimal boot-time SELinux rules for Magisk, KernelSU, and APatch.
+# Never toggles SELinux permissive. Mirrors magisk (also APatch), su, and ksu root domains.
+
+# Dedicated MLS-trusted socket type so sandboxed untrusted_app_XX (with MCS
+# categories :c...,c...) can connect to /dev/servicemode_bridge/sock without
+# relaxing the global `device` type.
+type servicemode_bridge_socket file_type
+typeattribute servicemode_bridge_socket mlstrustedobject
+
+# Host local Unix socket under /dev/servicemode_bridge
+allow magisk device dir { add_name create getattr open read remove_name search setattr write }
+allow magisk device sock_file { create getattr relabelfrom setattr unlink }
+allow magisk servicemode_bridge_socket sock_file { create getattr relabelfrom relabelto setattr unlink }
+
+allow su device dir { add_name create getattr open read remove_name search setattr write }
+allow su device sock_file { create getattr relabelfrom setattr unlink }
+allow su servicemode_bridge_socket sock_file { create getattr relabelfrom relabelto setattr unlink }
+
+allow ksu device dir { add_name create getattr open read remove_name search setattr write }
+allow ksu device sock_file { create getattr relabelfrom setattr unlink }
+allow ksu servicemode_bridge_socket sock_file { create getattr relabelfrom relabelto setattr unlink }
+
+# Allow unprivileged UI APK to connect to the dedicated socket only.
+# Caller identity (package + APK v2/v3 X.509 cert SHA-256) is verified inside servicemoded.
+allow untrusted_app_all device dir { search }
+allow untrusted_app_all servicemode_bridge_socket sock_file { getattr write }
+allow untrusted_app_all magisk unix_stream_socket { connectto read write getattr }
+allow untrusted_app_all su unix_stream_socket { connectto read write getattr }
+allow untrusted_app_all ksu unix_stream_socket { connectto read write getattr }
+
+# Allow Samsung HIDL/AIDL radio HAL discovery & binder IPC against rild/vendor_rild/mtkrild
+allow magisk hwservicemanager binder { call transfer }
+allow magisk servicemanager binder { call transfer }
+allow magisk service_manager_type service_manager { find }
+allow magisk rild binder { call transfer }
+allow magisk vendor_rild binder { call transfer }
+allow magisk mtkrild binder { call transfer }
+allow magisk hal_radio_default binder { call transfer }
+
+allow su hwservicemanager binder { call transfer }
+allow su servicemanager binder { call transfer }
+allow su service_manager_type service_manager { find }
+allow su rild binder { call transfer }
+allow su vendor_rild binder { call transfer }
+allow su mtkrild binder { call transfer }
+allow su hal_radio_default binder { call transfer }
+
+allow ksu hwservicemanager binder { call transfer }
+allow ksu servicemanager binder { call transfer }
+allow ksu service_manager_type service_manager { find }
+allow ksu rild binder { call transfer }
+allow ksu vendor_rild binder { call transfer }
+allow ksu mtkrild binder { call transfer }
+allow ksu hal_radio_default binder { call transfer }
+
+# Allow reverse binder callbacks from rild/vendor_rild/mtkrild/hal_radio_default back into servicemoded
+allow rild magisk binder { call transfer }
+allow rild su binder { call transfer }
+allow rild ksu binder { call transfer }
+allow vendor_rild magisk binder { call transfer }
+allow vendor_rild su binder { call transfer }
+allow vendor_rild ksu binder { call transfer }
+allow mtkrild magisk binder { call transfer }
+allow mtkrild su binder { call transfer }
+allow mtkrild ksu binder { call transfer }
+allow hal_radio_default magisk binder { call transfer }
+allow hal_radio_default su binder { call transfer }
+allow hal_radio_default ksu binder { call transfer }

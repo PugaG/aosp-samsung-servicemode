@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:fitsSystemWindows="true"
+    android:background="@color/sm_window_bg">
+
+    <!-- Original Samsung ServiceMode-style Top Bar with 3-dot overflow menu -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:background="@color/sm_topbar_bg"
+        android:paddingStart="12dp"
+        android:paddingEnd="4dp">
+
+        <TextView
+            android:id="@+id/tvTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="ServiceMode"
+            android:textColor="@color/sm_title_text"
+            android:textSize="17sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvBadge"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="12dp"
+            android:gravity="end"
+            android:text="Probing..."
+            android:textColor="@color/sm_badge_live"
+            android:fontFamily="monospace"
+            android:textSize="11sp"
+            android:ellipsize="end"
+            android:singleLine="true" />
+
+        <Button
+            android:id="@+id/btnOverflow"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:text="⋮"
+            android:textColor="@color/sm_title_text"
+            android:textSize="22sp"
+            android:background="@android:color/transparent"
+            android:contentDescription="More options" />
+    </LinearLayout>
+
+    <!-- Subtle hint banner shown when AP/NET1/NET2 / manual ASCII input screen is detected -->
+    <TextView
+        android:id="@+id/tvInputHint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/sm_input_hint_bg"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="6dp"
+        android:text="Input screen detected — tap here or use ⋮ → Key Input"
+        android:textColor="@color/sm_input_hint_text"
+        android:fontFamily="monospace"
+        android:textSize="11sp"
+        android:visibility="gone" />
+
+    <!-- Status card (shown when inactive or in fail-closed probe state) -->
+    <TextView
+        android:id="@+id/tvStatusCard"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_margin="12dp"
+        android:padding="12dp"
+        android:background="@color/sm_status_card_bg"
+        android:textColor="@color/sm_status_card_text"
+        android:fontFamily="monospace"
+        android:textSize="12sp"
+        android:visibility="gone" />
+
+    <!-- Full-height Samsung ServiceMode screen rows list -->
+    <ListView
+        android:id="@+id/listRows"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:divider="@color/sm_divider"
+        android:dividerHeight="1dp"
+        android:listSelector="@color/sm_list_selector"
+        android:paddingHorizontal="6dp" />
+</LinearLayout>

@@ -1,0 +1,33 @@
+# AOSP Samsung ServiceMode
+
+Samsung ServiceMode client and companion Magisk / KernelSU / APatch module for rooted Samsung devices running AOSP-based custom ROMs.
+
+> **Testing status:** Currently only tested on the **Samsung Galaxy A52s 5G (`SM-A528B`, `a52sxq`)** running **LineageOS**. Other devices and ROMs are untested — please open an issue with your Diagnostics output (and `dmesg | grep avc` if applicable) when testing new hardware.
+
+- **APK (`dev.servicemode.aosp`):** pure Android SDK 35 Java 17 build — zero Jetpack Compose, zero `INTERNET` permission, zero root requests from the app.
+- **Bridge module (`samsung_servicemode_bridge`):** flashable zip (`arm64-v8a` only) containing `servicemoded`, `libservicemode_hidl_shim.so` (HIDL `ISehBridge@2.0`), and `libservicemode_aidl_shim.so` (pure `libbinder_ndk.so` AIDL `ISehRadioBridge` V1). Runs under **SELinux Enforcing** and does not modify `/system` or `/vendor`.
+
+## Installation
+1. Download `servicemode.apk` and `servicemode-bridge.zip` from the same [GitHub Release](../../releases).
+2. Flash `servicemode-bridge.zip` in **Magisk**, **KernelSU**, or **APatch** and reboot.
+3. Install `servicemode.apk`.
+4. Open **ServiceMode**.
+
+> **Important:** The APK and `servicemode-bridge.zip` from the same release must be paired because `module/allowed_certs.txt` pins the release APK's SHA-256 signing certificate.
+
+## Troubleshooting
+- Long-press the **LIVE** badge (or **⋮ → Help → Diagnostics**) to view chipset, HAL backend, `liveSupported`, and owner status.
+- If the module appears inactive after an OTA, re-apply root (Magisk/KSU/APatch) and reboot — the module stays in `/data/adb/modules/samsung_servicemode_bridge/`.
+- For SELinux denials on untested devices, capture `dmesg | grep avc` alongside the copied Diagnostics payload.
+
+## Building & Releasing
+### Local development build (APK + JVM tests)
+```bash
+ANDROID_HOME=/path/to/android/sdk ./scripts/build-app.sh
+```
+### Native daemon + shims (requires a LineageOS source tree)
+```bash
+LOS_ROOT=/path/to/lineage ./scripts/pack-module.sh
+```
+## License
+Licensed under **GPL-3.0-or-later**. See `LICENSE` for full terms.

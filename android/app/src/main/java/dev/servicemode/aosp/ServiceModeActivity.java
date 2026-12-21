@@ -1,0 +1,784 @@
+package dev.servicemode.aosp;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.graphics.Typeface;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.KeyEvent;
+import android.view.Menu;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.PopupMenu;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import dev.servicemode.protocol.DisplayDecoder;
+import dev.servicemode.protocol.SamsungOemFrameEncoder;
+import dev.servicemode.protocol.ServiceModeMenuParser;
+import dev.servicemode.transport.ModuleSocketTransport;
+import dev.servicemode.transport.ServiceModeTransport;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Original Samsung ServiceMode-style dark monospace client.
+ * - Top-right 3-dot overflow menu: END, Back, Key Input, Select, Help.
+ * - Tap selectable menu rows directly ([1], [A], 1., [*], [#]).
+ * - Key Input supports literal keys/strings and ASCII/hex codes (for AP/NET1/NET2).
+ * - Targets unmodified LineageOS via ModuleSocket (/dev/servicemode_bridge/sock).
+ * - Zero Jetpack Compose, zero libsu, zero INTERNET permission.
+ */
+public final class ServiceModeActivity extends Activity {
+    private static final int MENU_END = 1;
+    private static final int MENU_BACK = 2;
+    private static final int MENU_KEY_INPUT = 3;
+    private static final int MENU_SELECT = 4;
+    private static final int MENU_HELP = 5;
+    private static final long AUTO_REFRESH_INTERVAL_MS = ServiceModeMenuParser.REFRESH_DELAY_NORMAL_MS;
+
+    private static final class RowItem {
+        final String text;
+        final Character key;
+        RowItem(String text, Character key) {
+            this.text = text;
+            this.key = key;
+        }
+        @Override
+        public String toString() { return text; }
+    }
+
+    private static final class DecodedScreen {
+        final List<RowItem> items;
+        final boolean isAsciiInput;
+        final boolean isEndScreen;
+        final boolean isLiveStatus;
+        DecodedScreen(List<RowItem> items,
+                      boolean isAsciiInput, boolean isEndScreen, boolean isLiveStatus) {
+            this.items = items;
+            this.isAsciiInput = isAsciiInput;
+            this.isEndScreen = isEndScreen;
+            this.isLiveStatus = isLiveStatus;
+        }
+    }
+
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final DisplayDecoder decoder = new DisplayDecoder();
+    private final List<RowItem> rowItems = new ArrayList<>();
+    private boolean currentScreenIsAsciiInput = false;
+    private boolean currentScreenIsLiveStatus = false;
+
+    private ModuleSocketTransport moduleTransport;
+    private volatile ServiceModeTransport activeTransport;
+    private volatile ServiceModeTransport.ProbeResult lastProbe;
+    private ServiceModeTransport.ProbeResult lastModuleProbe;
+
+    private volatile int activeSlot = 0;
+    private volatile int probeSeq = 0;
+    private int selectedRowIndex = -1;
+    private volatile boolean sessionOpen = false;
+    private boolean autoRefreshEnabled = false;
+    private volatile boolean refreshInFlight = false;
+    private volatile boolean keyInFlight = false;
+    private final Runnable autoRefreshRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!autoRefreshEnabled || !sessionOpen || activeTransport == null) {
+                return;
+            }
+            if (!refreshInFlight) {
+                refreshInFlight = true;
+                final ServiceModeTransport t = activeTransport;
+                final int slot = activeSlot;
+                executor.execute(() -> {
+                    try {
+                        byte[] display = t.sendRaw(slot, SamsungOemFrameEncoder.encodeRefresh());
+                        DisplayDecoder.Result res = decodeDisplay(display);
+                        if (res != null && !ServiceModeMenuParser.isEchoOrEmpty(res, null)) {
+                            final DecodedScreen screen = buildDecodedScreen(res);
+                            runOnUiThread(() -> {
+                                if (sessionOpen && slot == activeSlot) {
+                                    applyDecodedScreen(screen);
+                                }
+                            });
+                        }
+                    } catch (IOException e) {
+                        final String msg = e.getMessage() == null ? "connection lost" : e.getMessage();
+                        runOnUiThread(() -> {
+                            if (!sessionOpen || slot != activeSlot) return;
+                            if (isFatalSessionError(msg)) {
+                                markSessionInterrupted(msg);
+                            } else {
+                                stopAutoRefresh();
+                            }
+                        });
+                    } finally {
+                        refreshInFlight = false;
+                    }
+                });
+            }
+            mainHandler.postDelayed(this, AUTO_REFRESH_INTERVAL_MS);
+        }
+    };
+    private Button btnOverflow;
+    private TextView tvBadge;
+    private TextView tvInputHint;
+    private TextView tvStatusCard;
+    private ArrayAdapter<RowItem> adapter;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_service_mode);
+
+        moduleTransport = new ModuleSocketTransport();
+        moduleTransport.setUnsolicitedListener((slot, payload) -> {
+            if (slot != activeSlot || !sessionOpen) return;
+            DisplayDecoder.Result res = decodeDisplay(payload);
+            if (res != null && !ServiceModeMenuParser.isEchoOrEmpty(res, null)) {
+                final DecodedScreen screen = buildDecodedScreen(res);
+                runOnUiThread(() -> {
+                    if (sessionOpen && slot == activeSlot) {
+                        applyDecodedScreen(screen);
+                    }
+                });
+            }
+        });
+        btnOverflow = findViewById(R.id.btnOverflow);
+        tvBadge = findViewById(R.id.tvBadge);
+        tvInputHint = findViewById(R.id.tvInputHint);
+        tvStatusCard = findViewById(R.id.tvStatusCard);
+        ListView listRows = findViewById(R.id.listRows);
+
+        adapter = new ArrayAdapter<RowItem>(this, android.R.layout.simple_list_item_1, rowItems) {
+            @Override
+            public View getView(int position, View convertView, ViewGroup parent) {
+                TextView tv = (TextView) super.getView(position, convertView, parent);
+                RowItem item = rowItems.get(position);
+                Character key = item.key;
+                boolean isSelected = (position == selectedRowIndex);
+
+                if (convertView == null) {
+                    tv.setTypeface(Typeface.MONOSPACE);
+                    tv.setTextSize(13f);
+                }
+                tv.setPadding(18, key != null ? 18 : 8, 18, key != null ? 18 : 8);
+                if (key != null) {
+                    tv.setTextColor(getColor(isSelected
+                            ? R.color.sm_row_selected_text : R.color.sm_row_selectable_text));
+                    tv.setBackgroundColor(getColor(isSelected
+                            ? R.color.sm_row_selected_bg : R.color.sm_row_selectable_bg));
+                } else {
+                    tv.setTextColor(getColor(R.color.sm_row_text));
+                    tv.setBackgroundColor(getColor(R.color.sm_row_bg));
+                }
+                return tv;
+            }
+        };
+        listRows.setAdapter(adapter);
+
+        listRows.setOnItemClickListener((parent, view, position, id) -> {
+            if (position < 0 || position >= rowItems.size()) return;
+            selectedRowIndex = position;
+            adapter.notifyDataSetChanged();
+            Character key = rowItems.get(position).key;
+            if (key != null) {
+                sendKeyInput(String.valueOf(key));
+            }
+        });
+        listRows.setOnItemLongClickListener((parent, view, position, id) -> {
+            if (position < 0 || position >= rowItems.size()) return false;
+            copyText("ServiceMode Row", rowItems.get(position).text);
+            return true;
+        });
+
+        btnOverflow.setOnClickListener(this::showOverflowMenu);
+        tvBadge.setOnLongClickListener(v -> {
+            showDiagnosticsDialog();
+            return true;
+        });
+        tvInputHint.setOnClickListener(v -> showKeyInputDialog());
+        tvStatusCard.setOnClickListener(v -> {
+            if (!sessionOpen && activeTransport != null && lastProbe != null
+                    && lastProbe.rawJson.contains("\"liveSupported\":true")) {
+                selectSlot(activeSlot);
+            } else if (!sessionOpen) {
+                runProbeAndRefresh();
+            }
+        });
+
+        runProbeAndRefresh();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (sessionOpen && currentScreenIsLiveStatus) {
+            setAutoRefreshActive(true);
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        stopAutoRefresh();
+        super.onPause();
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (sessionOpen && activeTransport != null) {
+            sendKeyInput("\\");
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    @Override
+    protected void onDestroy() {
+        stopAutoRefresh();
+        if (sessionOpen && activeTransport != null) {
+            final ServiceModeTransport t = activeTransport;
+            final int slot = activeSlot;
+            sessionOpen = false;
+            new Thread(() -> t.closeSession(slot), "sm-close").start();
+        } else if (moduleTransport != null) {
+            final ModuleSocketTransport mt = moduleTransport;
+            new Thread(mt::disconnect, "sm-disconnect").start();
+        }
+        executor.shutdownNow();
+        super.onDestroy();
+    }
+
+    private void showOverflowMenu(View anchor) {
+        PopupMenu menu = new PopupMenu(this, anchor);
+        Menu m = menu.getMenu();
+        // Exact original Samsung ServiceMode overflow menu order
+        m.add(0, MENU_END, 1, "END");
+        m.add(0, MENU_BACK, 2, "Back");
+        m.add(0, MENU_KEY_INPUT, 3, "Key Input");
+        m.add(0, MENU_SELECT, 4, "Select");
+        m.add(0, MENU_HELP, 5, "Help");
+        menu.setOnMenuItemClickListener(item -> {
+            switch (item.getItemId()) {
+                case MENU_END:
+                    endSession();
+                    return true;
+                case MENU_BACK:
+                    sendKeyInput("\\");
+                    return true;
+                case MENU_KEY_INPUT:
+                    showKeyInputDialog();
+                    return true;
+                case MENU_SELECT:
+                    handleSelectAction();
+                    return true;
+                case MENU_HELP:
+                    showHelpDialog();
+                    return true;
+                default:
+                    return false;
+            }
+        });
+        menu.show();
+    }
+
+    private void handleSelectAction() {
+        if (selectedRowIndex >= 0 && selectedRowIndex < rowItems.size()) {
+            Character key = rowItems.get(selectedRowIndex).key;
+            if (key != null) {
+                sendKeyInput(String.valueOf(key));
+                return;
+            }
+        }
+        showSelectRowDialog();
+    }
+
+    private void showSelectRowDialog() {
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(48, 16, 48, 8);
+
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        container.addView(input);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Select Row")
+                .setView(container)
+                .setPositiveButton("OK", (d, w) -> {
+                    String raw = input.getText().toString().trim();
+                    if (raw.isEmpty()) {
+                        toast("Wrong value. Enter the row");
+                        return;
+                    }
+                    // Matches Samsung ModemServiceMode ServiceModeApp$6.onClick(): sends charAt(0).
+                    sendKeyInput(String.valueOf(raw.charAt(0)), false);
+                })
+                .setNegativeButton("CANCEL", null)
+                .create();
+        input.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_DONE
+                    || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                        && event.getAction() == KeyEvent.ACTION_DOWN)) {
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+                return true;
+            }
+            return false;
+        });
+        Window win = dialog.getWindow();
+        if (win != null) {
+            win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        }
+        dialog.show();
+        input.requestFocus();
+    }
+
+    private void selectSlot(int slot) {
+        if (slot == activeSlot && sessionOpen) return;
+        ++probeSeq;  // Invalidate any in-flight startup probe callback.
+        stopAutoRefresh();
+        final boolean wasOpen = sessionOpen;
+        final int oldSlot = activeSlot;
+        sessionOpen = false;
+        activeSlot = slot;
+        selectedRowIndex = -1;
+        rowItems.clear();
+        currentScreenIsAsciiInput = false;
+        currentScreenIsLiveStatus = false;
+        adapter.notifyDataSetChanged();
+        tvBadge.setText("Switching...");
+        executor.execute(() -> {
+            if (wasOpen && activeTransport != null) {
+                activeTransport.closeSession(oldSlot);
+            }
+            if (activeTransport != null && lastProbe != null
+                    && lastProbe.rawJson.contains("\"liveSupported\":true")) {
+                openLiveSessionOnExecutor(activeTransport, slot);
+            } else {
+                runOnUiThread(this::runProbeAndRefresh);
+            }
+        });
+    }
+
+    private void runProbeAndRefresh() {
+        final int seq = ++probeSeq;
+        final int targetSlot = activeSlot;
+        tvBadge.setText("Probing...");
+        executor.execute(() -> {
+            ServiceModeTransport.ProbeResult mp = moduleTransport.probe();
+            // Briefly retry if the previous Activity/client is still releasing the single-client socket
+            // (e.g., during Dark/Light uiMode recreation or quick reopen).
+            for (int retry = 0; retry < 3
+                    && mp.summary != null && mp.summary.contains("daemon_busy_single_client"); retry++) {
+                try {
+                    Thread.sleep(250);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+                if (seq != probeSeq) return;
+                mp = moduleTransport.probe();
+            }
+            // Fail-closed policy: only connect via authenticated ModuleSocketTransport.
+            ServiceModeTransport selected = mp.reachable ? moduleTransport : null;
+            ServiceModeTransport.ProbeResult chosen = mp;
+            final ServiceModeTransport fTransport = selected;
+            final ServiceModeTransport.ProbeResult fProbe = chosen;
+            final ServiceModeTransport.ProbeResult fMp = mp;
+            runOnUiThread(() -> {
+                if (seq != probeSeq) return;  // Drop stale probe callback after slot switch.
+                activeTransport = fTransport;
+                lastProbe = fProbe;
+                lastModuleProbe = fMp;
+                if (fTransport == null) {
+                    tvBadge.setText("Inactive");
+                    tvBadge.setTextColor(getColor(R.color.sm_badge_warn));
+                    tvStatusCard.setVisibility(View.VISIBLE);
+                    tvStatusCard.setText(
+                            "Module / Root bridge inactive (fail-closed).\n\n"
+                            + "Expected socket: " + ModuleSocketTransport.SOCKET_PATH + "\n"
+                            + "Last check: " + fProbe.summary + "\n\n"
+                            + "Open ⋮ → Help → Diagnostics for details.");
+                } else {
+                    boolean liveOk = fProbe.rawJson.contains("\"liveSupported\":true");
+                    tvBadge.setText(String.format(Locale.US, "%s · %s · %s",
+                            fProbe.chipset, fProbe.hal, fProbe.summary));
+                    tvBadge.setTextColor(getColor(liveOk
+                            ? R.color.sm_badge_live : R.color.sm_badge_warn));
+                    if (liveOk) {
+                        openLiveSession(fTransport, targetSlot);
+                    } else {
+                        tvStatusCard.setVisibility(View.VISIBLE);
+                        tvStatusCard.setText(
+                                "ModuleSocket Connected (Probe only)\n\n"
+                                + (fProbe.rawJson.isEmpty() ? fProbe.summary : fProbe.rawJson));
+                    }
+                }
+            });
+        });
+    }
+
+    private void openLiveSession(ServiceModeTransport transport, int slot) {
+        executor.execute(() -> openLiveSessionOnExecutor(transport, slot));
+    }
+
+    private void openLiveSessionOnExecutor(ServiceModeTransport transport, int slot) {
+        if (slot != activeSlot) return;
+        try {
+            byte[] screen = transport.openSession(slot);
+            if (slot != activeSlot) {
+                transport.closeSession(slot);
+                return;
+            }
+            final DecodedScreen decoded = buildDecodedScreen(decodeDisplay(screen));
+            runOnUiThread(() -> {
+                if (slot != activeSlot) return;
+                sessionOpen = true;
+                updateLiveBadge();
+                if (decoded != null) {
+                    applyDecodedScreen(decoded);
+                }
+            });
+        } catch (IOException e) {
+            if (slot != activeSlot) return;
+            runOnUiThread(() -> {
+                if (slot != activeSlot) return;
+                sessionOpen = false;
+                tvStatusCard.setVisibility(View.VISIBLE);
+                tvStatusCard.setText("Failed to open ServiceMode session (SIM " + (slot + 1) + "):\n\n" + e.getMessage());
+            });
+        }
+    }
+
+    private void sendKeyInput(String raw) {
+        sendKeyInput(raw, false);
+    }
+
+    private void sendKeyInput(String raw, boolean appendSubmit) {
+        final ServiceModeTransport t = activeTransport;
+        if (t == null || !sessionOpen) {
+            toast(t == null ? "Bridge inactive" : "No active session");
+            return;
+        }
+        if (keyInFlight) {
+            return;  // Ignore accidental double-taps while a key/echo-poll cycle is in flight.
+        }
+        final String parsed;
+        try {
+            boolean isHexPrefixed = raw != null && raw.trim().toLowerCase(Locale.US).startsWith("0x");
+            parsed = ServiceModeMenuParser.parseKeyInput(raw, isHexPrefixed);
+        } catch (IllegalArgumentException e) {
+            toast(e.getMessage());
+            return;
+        }
+        final String toSend = appendSubmit ? (parsed + "S") : parsed;
+        final int slot = activeSlot;
+        keyInFlight = true;
+        executor.execute(() -> {
+            try {
+                byte[] last = null;
+                for (int i = 0; i < toSend.length(); i++) {
+                    byte[] frame = SamsungOemFrameEncoder.encodeKey(toSend.charAt(i));
+                    last = t.sendRaw(slot, frame);
+                }
+                // Samsung CP replies with a key echo/ack first, then populates the next screen.
+                // Poll CACHED_SCREEN (200ms initial delay matching ModemServiceMode AnalisysString()).
+                byte[] display = last;
+                DisplayDecoder.Result res = decodeDisplay(display);
+                for (int attempt = 0; attempt < 4 && ServiceModeMenuParser.isEchoOrEmpty(res, parsed); attempt++) {
+                    try {
+                        Thread.sleep(ServiceModeMenuParser.REFRESH_DELAY_FAST_MS);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                    display = t.sendRaw(slot, SamsungOemFrameEncoder.encodeRefresh());
+                    res = decodeDisplay(display);
+                }
+                if (res != null && !ServiceModeMenuParser.isEchoOrEmpty(res, parsed)) {
+                    final DecodedScreen screen = buildDecodedScreen(res);
+                    runOnUiThread(() -> {
+                        if (sessionOpen && slot == activeSlot && screen != null) {
+                            applyDecodedScreen(screen);
+                        }
+                    });
+                }
+            } catch (IOException e) {
+                final String msg = e.getMessage() == null ? "connection lost" : e.getMessage();
+                final boolean fatalSession = isFatalSessionError(msg);
+                runOnUiThread(() -> {
+                    if (!sessionOpen || slot != activeSlot) return;
+                    if (fatalSession) {
+                        markSessionInterrupted(msg);
+                    }
+                    toast("Send failed: " + msg);
+                });
+            } catch (IllegalArgumentException e) {
+                final String msg = e.getMessage() == null ? "invalid key" : e.getMessage();
+                runOnUiThread(() -> toast("Send failed: " + msg));
+            } finally {
+                keyInFlight = false;
+            }
+        });
+    }
+
+    private static boolean isFatalSessionError(String msg) {
+        if (msg == null || !msg.startsWith("ERR_")) {
+            return true;  // Socket EOF, broken pipe, or local I/O drop.
+        }
+        return msg.contains("ERR_TIMEOUT")
+                || msg.contains("ERR_INTERNAL")
+                || msg.contains("no_active_session")
+                || msg.contains("ERR_NO_ACTIVE_SESSION")
+                || msg.contains("ERR_UNVERIFIED_BLOCKED")
+                || msg.contains("ERR_RADIO_UNAVAILABLE")
+                || msg.contains("ERR_TRANSPORT_FAILED");
+    }
+
+    private void markSessionInterrupted(String msg) {
+        stopAutoRefresh();
+        sessionOpen = false;
+        selectedRowIndex = -1;
+        rowItems.clear();
+        currentScreenIsAsciiInput = false;
+        currentScreenIsLiveStatus = false;
+        adapter.notifyDataSetChanged();
+        tvBadge.setText("Closed");
+        tvBadge.setTextColor(getColor(R.color.sm_badge_warn));
+        tvInputHint.setVisibility(View.GONE);
+        tvStatusCard.setVisibility(View.VISIBLE);
+        tvStatusCard.setText("Session interrupted (" + msg + ").\n\nTap here to reconnect.");
+    }
+
+    private void updateLiveBadge() {
+        if (!sessionOpen) return;
+        String suffix = autoRefreshEnabled ? " ↻" : "";
+        tvBadge.setText("LIVE" + suffix);
+        tvBadge.setTextColor(getColor(autoRefreshEnabled
+                ? R.color.sm_badge_refresh : R.color.sm_badge_live));
+    }
+
+    private void setAutoRefreshActive(boolean active) {
+        if (active == autoRefreshEnabled) return;
+        autoRefreshEnabled = active;
+        if (active && sessionOpen && activeTransport != null) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            mainHandler.removeCallbacks(autoRefreshRunnable);
+            mainHandler.postDelayed(autoRefreshRunnable, AUTO_REFRESH_INTERVAL_MS);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            mainHandler.removeCallbacks(autoRefreshRunnable);
+        }
+        if (sessionOpen) {
+            updateLiveBadge();
+        }
+    }
+
+    private void stopAutoRefresh() {
+        setAutoRefreshActive(false);
+    }
+
+    private DisplayDecoder.Result decodeDisplay(byte[] payload) {
+        if (payload == null || payload.length == 0) return null;
+        DisplayDecoder.Result res = decoder.decode(
+                payload, DisplayDecoder.Format.STANDARD, DisplayDecoder.Kind.FULL);
+        if (res.status != DisplayDecoder.Status.DISPLAY) {
+            res = decoder.decode(payload, DisplayDecoder.Format.WIDE, DisplayDecoder.Kind.FULL);
+        }
+        if (res.status != DisplayDecoder.Status.DISPLAY) {
+            res = decoder.decodeFlexible(payload, DisplayDecoder.Format.STANDARD);
+        }
+        if (res.status != DisplayDecoder.Status.DISPLAY) {
+            res = decoder.decodeFlexible(payload, DisplayDecoder.Format.WIDE);
+        }
+        return res;
+    }
+
+    private DecodedScreen buildDecodedScreen(DisplayDecoder.Result res) {
+        if (res == null || res.status != DisplayDecoder.Status.DISPLAY) return null;
+        int lastNonEmpty = -1;
+        for (int i = res.rows.size() - 1; i >= 0; i--) {
+            String t = res.rows.get(i).text;
+            if (t != null && !t.trim().isEmpty()) {
+                lastNonEmpty = i;
+                break;
+            }
+        }
+        int count = lastNonEmpty + 1;
+        List<RowItem> items = new ArrayList<>(count);
+        List<String> texts = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            String t = res.rows.get(i).text;
+            if (t == null) t = "";
+            texts.add(t);
+            items.add(new RowItem(t, ServiceModeMenuParser.extractSelectableKey(t)));
+        }
+        boolean isEnd = ServiceModeMenuParser.isEndServiceModeScreen(texts);
+        boolean isAscii = !isEnd && ServiceModeMenuParser.isAsciiInputScreen(texts);
+        boolean isLive = !isEnd && !isAscii && ServiceModeMenuParser.isLiveStatusScreen(texts);
+        return new DecodedScreen(items, isAscii, isEnd, isLive);
+    }
+
+    private void applyDecodedScreen(DecodedScreen screen) {
+        rowItems.clear();
+        rowItems.addAll(screen.items);
+        currentScreenIsAsciiInput = screen.isAsciiInput;
+        currentScreenIsLiveStatus = screen.isLiveStatus;
+        selectedRowIndex = -1;
+        adapter.notifyDataSetChanged();
+        tvStatusCard.setVisibility(View.GONE);
+        tvInputHint.setVisibility(screen.isAsciiInput ? View.VISIBLE : View.GONE);
+        if (screen.isEndScreen) {
+            endSession();
+            return;
+        }
+        setAutoRefreshActive(screen.isLiveStatus);
+    }
+
+    private void endSession() {
+        stopAutoRefresh();
+        final ServiceModeTransport t = activeTransport;
+        if (t == null) {
+            toast("No active session");
+            return;
+        }
+        sessionOpen = false;
+        final int slot = activeSlot;
+        executor.execute(() -> {
+            t.closeSession(slot);
+            runOnUiThread(() -> {
+                selectedRowIndex = -1;
+                rowItems.clear();
+                currentScreenIsAsciiInput = false;
+                currentScreenIsLiveStatus = false;
+                adapter.notifyDataSetChanged();
+                tvBadge.setText("Closed");
+                tvBadge.setTextColor(getColor(R.color.sm_badge_warn));
+                tvInputHint.setVisibility(View.GONE);
+                tvStatusCard.setVisibility(View.VISIBLE);
+                tvStatusCard.setText("ServiceMode session closed (SIM " + (slot + 1) + ").\n\nTap here or use ⋮ → Help → Diagnostics to reconnect.");
+                toast("Session closed (SIM " + (slot + 1) + ")");
+            });
+        });
+    }
+
+    private void showKeyInputDialog() {
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setPadding(48, 16, 48, 8);
+
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        container.addView(input);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Key input")
+                .setMessage("Please enter value")
+                .setView(container)
+                .setPositiveButton("OK", (d, w) -> {
+                    // Keep original Samsung Key input dialog verbatim (no checkboxes).
+                    // Automatically append 'S' (0x53) submit only on explicit ASCII/string input screens.
+                    sendKeyInput(input.getText().toString(), currentScreenIsAsciiInput);
+                })
+                .setNegativeButton("CANCEL", null)
+                .create();
+        input.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_DONE
+                    || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                        && event.getAction() == KeyEvent.ACTION_DOWN)) {
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+                return true;
+            }
+            return false;
+        });
+        Window win = dialog.getWindow();
+        if (win != null) {
+            win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        }
+        dialog.show();
+        input.requestFocus();
+    }
+
+    private void showHelpDialog() {
+        String msg = "ServiceMode Navigation:\n\n"
+                + "• Tap any selectable menu item (e.g. [1], [A], 1.) to select it.\n"
+                + "• Non-menu live screens auto-refresh every 1.5s.\n"
+                + "• Long-press the LIVE badge for Diagnostics (and optional SIM switching).\n"
+                + "• Long-press any row to copy its text.\n"
+                + "• System Back or ⋮ → Back returns to the previous menu.\n"
+                + "• ⋮ → Key Input accepts keys/strings or 0x.. hex ASCII codes (for AP/NET1/NET2).\n"
+                + "• ⋮ → Select opens Select Row (or activates the selected item).\n"
+                + "• ⋮ → END closes the active modem session.";
+        new AlertDialog.Builder(this)
+                .setTitle("Help")
+                .setMessage(msg)
+                .setPositiveButton("Diagnostics", (d, w) -> showDiagnosticsDialog())
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    private void showDiagnosticsDialog() {
+        String text;
+        if (lastProbe == null) {
+            text = "ServiceMode v0.1.0\n\nNo probe data yet.";
+        } else {
+            text = "ServiceMode v0.1.0"
+                    + "\nActive Backend: " + lastProbe.backend
+                    + "\nChipset: " + lastProbe.chipset
+                    + "\nHAL: " + lastProbe.hal
+                    + "\nStatus: " + lastProbe.summary
+                    + "\n\n[ModuleSocket]\nReachable: " + (lastModuleProbe != null && lastModuleProbe.reachable)
+                    + "\nDetail: " + (lastModuleProbe != null ? lastModuleProbe.summary : "n/a")
+                    + "\n\n[Active Payload]\n" + lastProbe.rawJson;
+        }
+        final int otherSlot = activeSlot == 0 ? 1 : 0;
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle("Diagnostics")
+                .setMessage(text)
+                .setPositiveButton("Copy", (d, w) -> copyText("ServiceMode Diag", text))
+                .setNegativeButton("Close", null);
+        if (lastProbe != null && lastProbe.rawJson.contains("\"liveSupported\":true")) {
+            if (!sessionOpen) {
+                b.setNeutralButton("Reconnect", (d, w) -> selectSlot(activeSlot));
+            } else {
+                b.setNeutralButton("Switch to SIM " + (otherSlot + 1), (d, w) -> selectSlot(otherSlot));
+            }
+        } else {
+            b.setNeutralButton("Refresh", (d, w) -> runProbeAndRefresh());
+        }
+        b.show();
+    }
+
+    private void copyText(String label, String text) {
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm != null) {
+            cm.setPrimaryClip(ClipData.newPlainText(label, text));
+            toast("Copied");
+        }
+    }
+
+    private void toast(String msg) {
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+    }
+}
