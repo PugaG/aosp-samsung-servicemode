@@ -459,7 +459,7 @@ private:
         uint32_t userId = static_cast<uint32_t>(uid) / 100000u;
         char cmd[160];
         std::snprintf(cmd, sizeof(cmd),
-                      "/system/bin/cmd package list packages --user %u --uid %u 2>/dev/null",
+                      "/system/bin/timeout 3 /system/bin/cmd package list packages --user %u --uid %u 2>/dev/null",
                       userId, static_cast<uint32_t>(uid));
         std::string out = runCommand(cmd);
         std::string firstPkg;
@@ -483,7 +483,7 @@ private:
 
     static std::string resolveApkPath(uid_t uid, const std::string& pkg) {
         uint32_t userId = static_cast<uint32_t>(uid) / 100000u;
-        std::string cmd = "/system/bin/pm path --user " + std::to_string(userId) +
+        std::string cmd = "/system/bin/timeout 3 /system/bin/pm path --user " + std::to_string(userId) +
                 " " + pkg + " 2>/dev/null";
         std::string out = runCommand(cmd);
         size_t pos = 0;

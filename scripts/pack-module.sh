@@ -117,7 +117,7 @@ SHIM_OUT="$REPO_ROOT/module/lib64/libservicemode_hidl_shim.so"
 SHIM_MANAGER10_GEN="$LOS_ROOT/out/soong/.intermediates/system/libhidl/transport/manager/1.0/android.hidl.manager@1.0_genc++_headers/gen"
 SHIM_BASE_GEN="$LOS_ROOT/out/soong/.intermediates/system/libhidl/transport/base/1.0/android.hidl.base@1.0_genc++_headers/gen"
 
-ZIP_ITEMS=(module.prop customize.sh sepolicy.rule service.sh allowed_certs.txt bin/servicemoded)
+ZIP_ITEMS=(module.prop customize.sh sepolicy.rule service.sh action.sh uninstall.sh allowed_certs.txt bin/servicemoded)
 if [ -n "$PRODUCT_OUT" ] && [ -d "$SHIM_MANAGER10_GEN" ] && [ -d "$SHIM_BASE_GEN" ]; then
   echo "=== Building HIDL ISehBridge@2.0 shim (libservicemode_hidl_shim.so) ==="
   mkdir -p "$REPO_ROOT/module/lib64"

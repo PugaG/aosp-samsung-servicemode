@@ -9,6 +9,11 @@ while [ "$(getprop sys.boot_completed)" != "1" ]; do
   sleep 2
 done
 
+# Single-instance guard (must run before truncating the active daemon's log)
+if pidof servicemoded >/dev/null 2>&1; then
+  exit 0
+fi
+
 mkdir -p "$SOCK_DIR"
 chmod 0755 "$SOCK_DIR"
 # Cap log size on /dev tmpfs across boots and restarts (256 KB max)
@@ -19,10 +24,11 @@ if [ ! -x "$BIN" ]; then
   exit 1
 fi
 
-# Crash-backoff loop: max 5 restarts within 60s
+# Exponential crash-backoff loop: 1s -> 5s -> 30s (capped at 60s on repeated crashes)
 (
   window_start="$(date +%s)"
   restarts=0
+  delay=1
   while true; do
     if [ -f "$LOG" ]; then
       log_size="$(wc -c < "$LOG" 2>/dev/null || echo 0)"
@@ -37,16 +43,19 @@ fi
     if [ "$elapsed" -ge 60 ]; then
       window_start="$now"
       restarts=0
+      delay=1
     fi
     restarts=$((restarts + 1))
-    echo "[$(date -Iseconds)] servicemoded exited rc=$rc (restart $restarts/5)" >> "$LOG"
+    echo "[$(date '+%Y-%m-%dT%H:%M:%S')] servicemoded exited rc=$rc (restart $restarts/5, backoff ${delay}s)" >> "$LOG"
     if [ "$restarts" -ge 5 ]; then
-      echo "[$(date -Iseconds)] too many restarts, backing off 60s" >> "$LOG"
+      echo "[$(date '+%Y-%m-%dT%H:%M:%S')] too many restarts, backing off 60s" >> "$LOG"
       sleep 60
       window_start="$(date +%s)"
       restarts=0
+      delay=1
     else
-      sleep 2
+      sleep "$delay"
+      if [ "$delay" -eq 1 ]; then delay=5; else delay=30; fi
     fi
   done
-) &
+) </dev/null >/dev/null 2>&1 &

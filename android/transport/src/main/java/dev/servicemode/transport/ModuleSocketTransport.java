@@ -93,6 +93,12 @@ public final class ModuleSocketTransport implements ServiceModeTransport {
     }
 
     @Override
+    public synchronized byte[] openSession(int slot, int modeType, int subType) throws IOException {
+        byte[] payload = new byte[] { (byte) modeType, (byte) subType };
+        return roundTrip(BridgeWireProtocol.MSG_OPEN_SESSION, (byte) slot, payload);
+    }
+
+    @Override
     public synchronized byte[] sendRaw(int slot, byte[] frame) throws IOException {
         return roundTrip(BridgeWireProtocol.MSG_SEND_RAW, (byte) slot, frame);
     }

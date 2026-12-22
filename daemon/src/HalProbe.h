@@ -225,7 +225,10 @@ inline OwnerPids scanOwnerPids() {
         while (n > 0 && (comm[n - 1] == '\n' || comm[n - 1] == '\r')) comm[--n] = '\0';
         if (std::strcmp(comm, "sehradiomanager") == 0) {
             if (pids.mgrPid.empty()) pids.mgrPid = name;
-        } else if (std::strcmp(comm, "rild") == 0) {
+        } else if (std::strcmp(comm, "rild") == 0 ||
+                   std::strcmp(comm, "mtkrild") == 0 ||
+                   std::strcmp(comm, "qcrild") == 0 ||
+                   std::strcmp(comm, "rild_exynos") == 0) {
             if (pids.rildPid.empty()) pids.rildPid = name;
         }
     }
@@ -237,8 +240,20 @@ inline bool probeFileExists(const char* path) {
     return ::access(path, F_OK) == 0;
 }
 
+inline std::string readSelinuxContext(const char* path) {
+    char buf[128] = {};
+    size_t n = 0;
+    if (!readSmallFile(path, buf, sizeof(buf), &n)) return "unknown";
+    while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r' || buf[n - 1] == '\0')) {
+        buf[--n] = '\0';
+    }
+    return n > 0 ? std::string(buf, n) : std::string("unknown");
+}
+
 inline std::string buildProbeJson(bool certPinsConfigured,
-                                  const std::string& sessionState = "COLD_START_REQUIRED") {
+                                  const std::string& sessionState = "COLD_START_REQUIRED",
+                                  bool socketLabelOk = false,
+                                  const std::string& lastShimError = "") {
     std::string model = readProp("ro.product.model");
     std::string device = readProp("ro.product.device");
     std::string hw = readProp("ro.hardware");
@@ -266,8 +281,16 @@ inline std::string buildProbeJson(bool certPinsConfigured,
     bool hidlBridgeLive = lshalOut.find("ISehBridge") != std::string::npos;
     bool hidlBridge21Live = lshalOut.find("radio.bridge@2.1::ISehBridge") != std::string::npos;
 
-    // Single /proc pass for owner / competing daemon PIDs
+    // Single /proc pass for owner / competing daemon PIDs + SELinux contexts
     OwnerPids owners = scanOwnerPids();
+    std::string daemonContext = readSelinuxContext("/proc/self/attr/current");
+    std::string rildContext = "unknown";
+    if (!owners.rildPid.empty()) {
+        std::string rildAttrPath("/proc/");
+        rildAttrPath += owners.rildPid;
+        rildAttrPath += "/attr/current";
+        rildContext = readSelinuxContext(rildAttrPath.c_str());
+    }
 
     // ISehBridge (HIDL or AIDL) does NOT conflict with vendor.sehradiomanager (ISehRadio).
     bool hasLiveHidlBridge = hidlBridgeLive;
@@ -294,7 +317,7 @@ inline std::string buildProbeJson(bool certPinsConfigured,
     auto tf = [](bool b) { return b ? "true" : "false"; };
     std::string js;
     js.reserve(704);
-    js += "{\"protocolVersion\":1,\"milestone\":\"0.1.0\",\"daemonVersion\":\"0.1.0\",\"model\":\"";
+    js += "{\"protocolVersion\":1,\"milestone\":\"0.1.1\",\"daemonVersion\":\"0.1.1\",\"model\":\"";
     js += jsonEscape(model);
     js += "\",\"device\":\"";
     js += jsonEscape(device);
@@ -306,7 +329,13 @@ inline std::string buildProbeJson(bool certPinsConfigured,
     js += chipset;
     js += "\",\"selinux\":\"";
     js += selinux;
-    js += "\",\"certPinsConfigured\":";
+    js += "\",\"daemonContext\":\"";
+    js += jsonEscape(daemonContext);
+    js += "\",\"rildContext\":\"";
+    js += jsonEscape(rildContext);
+    js += "\",\"socketLabelOk\":";
+    js += tf(socketLabelOk);
+    js += ",\"certPinsConfigured\":";
     js += tf(certPinsConfigured);
     js += ",\"sessionState\":\"";
     js += jsonEscape(sessionState);
@@ -342,7 +371,9 @@ inline std::string buildProbeJson(bool certPinsConfigured,
     js += recommendedHal;
     js += "\",\"rawTimeoutMs\":3500,\"liveSupported\":";
     js += tf(liveSupported);
-    js += '}';
+    js += ",\"lastShimError\":\"";
+    js += jsonEscape(lastShimError);
+    js += "\"}";
     return js;
 }
 

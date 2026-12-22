@@ -1,20 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/rootLayout"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:fitsSystemWindows="true"
     android:background="@color/sm_window_bg">
 
     <!-- Original Samsung ServiceMode-style Top Bar with 3-dot overflow menu -->
     <LinearLayout
+        android:id="@+id/topBar"
         android:layout_width="match_parent"
-        android:layout_height="48dp"
+        android:layout_height="wrap_content"
+        android:minHeight="48dp"
         android:orientation="horizontal"
         android:gravity="center_vertical"
         android:background="@color/sm_topbar_bg"
-        android:paddingStart="12dp"
-        android:paddingEnd="4dp">
+        android:paddingLeft="12dp"
+        android:paddingRight="4dp">
 
         <TextView
             android:id="@+id/tvTitle"
@@ -65,17 +67,23 @@
         android:visibility="gone" />
 
     <!-- Status card (shown when inactive or in fail-closed probe state) -->
-    <TextView
-        android:id="@+id/tvStatusCard"
+    <ScrollView
+        android:id="@+id/statusScroll"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_margin="12dp"
-        android:padding="12dp"
-        android:background="@color/sm_status_card_bg"
-        android:textColor="@color/sm_status_card_text"
-        android:fontFamily="monospace"
-        android:textSize="12sp"
-        android:visibility="gone" />
+        android:clipToPadding="false"
+        android:visibility="gone">
+        <TextView
+            android:id="@+id/tvStatusCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_margin="12dp"
+            android:padding="12dp"
+            android:background="@color/sm_status_card_bg"
+            android:textColor="@color/sm_status_card_text"
+            android:fontFamily="monospace"
+            android:textSize="12sp" />
+    </ScrollView>
 
     <!-- Full-height Samsung ServiceMode screen rows list -->
     <ListView
@@ -86,5 +94,6 @@
         android:divider="@color/sm_divider"
         android:dividerHeight="1dp"
         android:listSelector="@color/sm_list_selector"
+        android:clipToPadding="false"
         android:paddingHorizontal="6dp" />
 </LinearLayout>

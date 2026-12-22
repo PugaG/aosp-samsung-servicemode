@@ -33,6 +33,9 @@ public interface ServiceModeTransport {
     String name();
     ProbeResult probe();
     byte[] openSession(int slot) throws IOException;
+    default byte[] openSession(int slot, int modeType, int subType) throws IOException {
+        return openSession(slot);
+    }
     byte[] sendRaw(int slot, byte[] frame) throws IOException;
     void closeSession(int slot);
     default void disconnect() {}

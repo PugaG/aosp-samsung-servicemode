@@ -11,11 +11,10 @@
         android:pivotX="54"
         android:pivotY="54">
 
-        <!-- Window outline (monochrome themed icon) -->
+        <!-- Window outline (monochrome themed icon, clipped behind bottom-left gear) -->
         <path
             android:fillColor="#FF000000"
-            android:fillType="evenOdd"
-            android:pathData="M34,30 h44 a5,5 0 0,1 5,5 v36 a5,5 0 0,1 -5,5 h-44 a5,5 0 0,1 -5,-5 v-36 a5,5 0 0,1 5,-5 z M33,42 v29 a1,1 0 0,0 1,1 h44 a1,1 0 0,0 1,-1 v-29 z" />
+            android:pathData="M29,60 V35 a5,5 0 0,1 5,-5 H78 a5,5 0 0,1 5,5 V71 a5,5 0 0,1 -5,5 H43 V72 H78 a1,1 0 0,0 1,-1 V42 H33 V60 Z" />
 
         <!-- Three menu lines -->
         <path

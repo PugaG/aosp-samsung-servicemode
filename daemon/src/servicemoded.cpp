@@ -133,6 +133,14 @@ bool writeVecAll(int fd, const uint8_t* hdr, size_t hdrLen,
 }
 
 bool gVerbose = false;
+bool gSocketLabelOk = false;
+
+bool isLiveAidlBridgePresent() {
+    std::string aidlList = smd::runCmdTrimmed(
+            "/system/bin/timeout 2 /system/bin/service list 2>/dev/null | grep -i 'ISehRadioBridge' || true", 2048);
+    return aidlList.find("ISehRadioBridge/slot1") != std::string::npos ||
+           aidlList.find("ISehRadioBridge/slot2") != std::string::npos;
+}
 
 bool writeVecNonBlocking(int fd, const uint8_t* hdr, size_t hdrLen,
                          const uint8_t* body, size_t bodyLen) {
@@ -374,7 +382,10 @@ void handleClient(int fd,
             case smd::MsgType::HELLO_REQ: {
                 auto snap = core.getSnapshot();
                 std::string probe = smd::buildProbeJson(
-                        auth.hasPinnedCerts(), smd::sessionStateName(snap.state));
+                        auth.hasPinnedCerts(),
+                        smd::sessionStateName(snap.state),
+                        gSocketLabelOk,
+                        submitter.lastError());
                 rsp = smd::encodeJsonFrame(smd::MsgType::HELLO_RSP, smd::kSlotNone, probe);
                 break;
             }
@@ -392,6 +403,17 @@ void handleClient(int fd,
                     rsp = smd::encodeErrorFrame(
                             smd::ErrCode::BAD_FRAME, req.slot, "invalid_slot");
                     break;
+                }
+                int32_t modeType = smd::kVerifiedServiceModeType;
+                int32_t subType = smd::kVerifiedServiceModeSubType;
+                if (req.payload.size() >= 2) {
+                    modeType = static_cast<int32_t>(req.payload[0]);
+                    subType = static_cast<int32_t>(req.payload[1]);
+                    if (!smd::SamsungOemFrameEncoder::isSupportedMode(modeType, subType)) {
+                        rsp = smd::encodeErrorFrame(
+                                smd::ErrCode::BAD_FRAME, req.slot, "invalid_mode");
+                        break;
+                    }
                 }
                 smd::HalBackend backend = submitter.backend();
                 if (backend == smd::HalBackend::NONE ||
@@ -428,15 +450,31 @@ void handleClient(int fd,
                 }
                 if (backend == smd::HalBackend::HIDL_SEH_RADIO_2X ||
                     backend == smd::HalBackend::AIDL_SEH_RADIO_BRIDGE) {
-                    if (!submitter.ensureShimLoaded(
+                    bool ok = submitter.ensureShimLoaded(
                             onShimRawResponse, onShimRadioDied, &shimCtx, shimCtx.radioGen,
-                            true, onShimRawIndication) ||
-                        !submitter.attachResponses(static_cast<int32_t>(req.slot))) {
+                            true, onShimRawIndication) &&
+                        submitter.attachResponses(static_cast<int32_t>(req.slot));
+                    // Runtime HIDL -> AIDL fallback for transitional Android 17 ROMs where
+                    // ISehBridge is declared/present but disabled while ISehRadioBridge is live.
+                    if (!ok && backend == smd::HalBackend::HIDL_SEH_RADIO_2X && isLiveAidlBridgePresent()) {
+                        std::string hidlErr = submitter.lastError();
+                        std::fprintf(stderr, "servicemoded: HIDL failed (%s), falling back to AIDL ISehRadioBridge\n",
+                                     hidlErr.c_str());
+                        submitter.unloadShim();
+                        backend = smd::HalBackend::AIDL_SEH_RADIO_BRIDGE;
+                        submitter.setBackend(backend);
+                        ok = submitter.ensureShimLoaded(
+                                onShimRawResponse, onShimRadioDied, &shimCtx, shimCtx.radioGen,
+                                true, onShimRawIndication) &&
+                            submitter.attachResponses(static_cast<int32_t>(req.slot));
+                    }
+                    if (!ok) {
+                        std::string err = submitter.lastError();
+                        submitter.unloadShim();
                         std::fprintf(stderr, "servicemoded: shim setup failed: %s\n",
-                                     submitter.lastError().c_str());
+                                     err.c_str());
                         rsp = smd::encodeErrorFrame(
-                                smd::ErrCode::INTERNAL, req.slot,
-                                submitter.lastError());
+                                smd::ErrCode::INTERNAL, req.slot, err);
                         break;
                     }
                     std::fprintf(stderr, "servicemoded: %s shim attached slot=%u gen=%llu\n",
@@ -447,8 +485,8 @@ void handleClient(int fd,
                 smd::SessionResult res = core.openSession(
                         clientToken,
                         static_cast<int32_t>(req.slot),
-                        smd::kVerifiedServiceModeType,
-                        smd::kVerifiedServiceModeSubType);
+                        modeType,
+                        subType);
                 if (res.status == smd::SessionStatus::OK) {
                     activeGen = res.sessionGen;
                     {
@@ -607,7 +645,15 @@ int main(int argc, char** argv) {
 
     if (probeOnly) {
         smd::PeerAuthenticator auth(certFile);
-        std::printf("%s\n", smd::buildProbeJson(auth.hasPinnedCerts()).c_str());
+        bool sockLabelOk = false;
+        char labelBuf[128] = {};
+        ssize_t ln = lgetxattr(sockPath.c_str(), "security.selinux", labelBuf, sizeof(labelBuf) - 1);
+        if (ln > 0) {
+            labelBuf[ln] = '\0';
+            static const char kPrefix[] = "u:object_r:servicemode_bridge_socket:";
+            sockLabelOk = (std::strncmp(labelBuf, kPrefix, sizeof(kPrefix) - 1) == 0);
+        }
+        std::printf("%s\n", smd::buildProbeJson(auth.hasPinnedCerts(), "COLD_START_REQUIRED", sockLabelOk).c_str());
         return 0;
     }
 
@@ -649,6 +695,9 @@ int main(int argc, char** argv) {
         static const char kSockCtx[] = "u:object_r:servicemode_bridge_socket:s0";
         if (lsetxattr(sockPath.c_str(), "security.selinux", kSockCtx, sizeof(kSockCtx), 0) != 0) {
             std::perror("servicemoded: lsetxattr");
+            gSocketLabelOk = false;
+        } else {
+            gSocketLabelOk = true;
         }
     }
     chmod(sockPath.c_str(), 0666);
@@ -671,7 +720,7 @@ int main(int argc, char** argv) {
     shimCtx.core = &sessionCore;
     shimCtx.radioGen = 1;
 
-    std::fprintf(stderr, "servicemoded: v0.1.0 listening on %s (certs=%s, hal=%s)\n",
+    std::fprintf(stderr, "servicemoded: v0.1.1 listening on %s (certs=%s, hal=%s)\n",
                  sockPath.c_str(),
                  auth.hasPinnedCerts() ? "pinned" : "none",
                  smd::halBackendName(submitter.backend()));

@@ -79,7 +79,7 @@ EOF
 OUT_ZIP="$REPO_ROOT/build/servicemode-bridge.zip"
 if [ "${SM_SKIP_NATIVE_BUILD:-0}" = "1" ]; then
   echo "=== 4. Repack module zip using prebuilt native binaries ==="
-  ZIP_ITEMS=(module.prop customize.sh sepolicy.rule service.sh allowed_certs.txt bin/servicemoded)
+  ZIP_ITEMS=(module.prop customize.sh sepolicy.rule service.sh action.sh uninstall.sh allowed_certs.txt bin/servicemoded)
   [ -f "$REPO_ROOT/module/lib64/libservicemode_hidl_shim.so" ] && ZIP_ITEMS+=(lib64/libservicemode_hidl_shim.so)
   [ -f "$REPO_ROOT/module/lib64/libservicemode_aidl_shim.so" ] && ZIP_ITEMS+=(lib64/libservicemode_aidl_shim.so)
   rm -f "$OUT_ZIP"

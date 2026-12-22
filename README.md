@@ -16,7 +16,9 @@ Samsung ServiceMode client and companion Magisk / KernelSU / APatch module for r
 > **Important:** The APK and `servicemode-bridge.zip` from the same release must be paired because `module/allowed_certs.txt` pins the release APK's SHA-256 signing certificate.
 
 ## Troubleshooting
-- Long-press the **LIVE** badge (or **⋮ → Help → Diagnostics**) to view chipset, HAL backend, `liveSupported`, and owner status.
+- Tap the **LIVE** badge to pause or resume auto-refresh on live status screens; long-press **LIVE** (or **⋮ → Help → Diagnostics**) to view chipset, HAL backend, `liveSupported`, SELinux contexts, `lastShimError`, and owner status.
+- Inside **Diagnostics**, use **Open `*#0011#` Basic Info** / **Open Main Menu** to jump straight between Basic Information and the main ServiceMode menu (and **Switch to SIM 2 / SIM 1** on dual-SIM devices).
+- Inside **⋮ → Key Input**, the **Submit with 'S'** checkbox is auto-checked on detected ASCII/string input screens and can be toggled manually on unfamiliar modem prompts.
 - If the module appears inactive after an OTA, re-apply root (Magisk/KSU/APatch) and reboot — the module stays in `/data/adb/modules/samsung_servicemode_bridge/`.
 - For SELinux denials on untested devices, capture `dmesg | grep avc` alongside the copied Diagnostics payload.
 
@@ -25,6 +27,7 @@ Samsung ServiceMode client and companion Magisk / KernelSU / APatch module for r
 ```bash
 ANDROID_HOME=/path/to/android/sdk ./scripts/build-app.sh
 ```
+> For local debug builds, add your debug APK's SHA-256 signing digest to `module/allowed_certs.txt` before packing/flashing the module (the tracked file is intentionally blank).
 ### Native daemon + shims (requires a LineageOS source tree)
 ```bash
 LOS_ROOT=/path/to/lineage ./scripts/pack-module.sh

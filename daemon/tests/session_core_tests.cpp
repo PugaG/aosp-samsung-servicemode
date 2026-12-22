@@ -53,9 +53,14 @@ int main() {
     smd::SamsungOemFrameEncoder enc;
     std::vector<uint8_t> f;
     assert(enc.encodeOpen(0x04, 0x01, &f));
-    assert(f.size() == 8 && f[0] == 0x01 && f[1] == 0x01 && f[6] == 0x23);
+    assert(f.size() == 8 && f[0] == 0x01 && f[1] == 0x01 && f[4] == 0x04 && f[5] == 0x01 && f[6] == 0x23);
+    assert(enc.encodeOpen(0x04, 0x04, &f));
+    assert(f.size() == 8 && f[0] == 0x01 && f[1] == 0x01 && f[4] == 0x04 && f[5] == 0x04 && f[6] == 0x00);
     assert(enc.encodeClose(0x04, 0x01, &f));
-    assert(f.size() == 6 && f[1] == 0x02);
+    assert(f.size() == 6 && f[1] == 0x02 && f[4] == 0x04 && f[5] == 0x01);
+    assert(enc.encodeClose(0x04, 0x04, &f));
+    assert(f.size() == 6 && f[1] == 0x02 && f[4] == 0x04 && f[5] == 0x04);
+    assert(!enc.encodeOpen(0x01, 0x01, &f));
     assert(enc.encodeRefresh(0x04, &f));
     assert(f.size() == 7 && f[6] == 0x01);
     assert(enc.encodeKey(0x04, 'Q', &f));

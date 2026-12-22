@@ -20,8 +20,16 @@ public final class ProtocolTests {
         // 1. Frame encoder byte-exact parity with SamsungOemFrameEncoder.h
         check(Arrays.equals(SamsungOemFrameEncoder.encodeOpen(),
                 new byte[] {0x01, 0x01, 0x00, 0x08, 0x04, 0x01, 0x23, 0x00}), "encodeOpen");
+        check(Arrays.equals(SamsungOemFrameEncoder.encodeOpen(
+                SamsungOemFrameEncoder.BASIC_INFO_MODE_TYPE,
+                SamsungOemFrameEncoder.BASIC_INFO_SUB_TYPE),
+                new byte[] {0x01, 0x01, 0x00, 0x08, 0x04, 0x04, 0x00, 0x00}), "encodeOpen BASIC_INFO");
         check(Arrays.equals(SamsungOemFrameEncoder.encodeClose(),
                 new byte[] {0x01, 0x02, 0x00, 0x06, 0x04, 0x01}), "encodeClose");
+        check(Arrays.equals(SamsungOemFrameEncoder.encodeClose(
+                SamsungOemFrameEncoder.BASIC_INFO_MODE_TYPE,
+                SamsungOemFrameEncoder.BASIC_INFO_SUB_TYPE),
+                new byte[] {0x01, 0x02, 0x00, 0x06, 0x04, 0x04}), "encodeClose BASIC_INFO");
         check(Arrays.equals(SamsungOemFrameEncoder.encodeRefresh(),
                 new byte[] {0x01, 0x03, 0x00, 0x07, 0x04, 0x00, 0x01}), "encodeRefresh");
         check(Arrays.equals(SamsungOemFrameEncoder.encodeKey('1'),

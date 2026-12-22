@@ -10,4 +10,4 @@ add_executable(servicemoded
 )
 target_include_directories(servicemoded PRIVATE src)
 target_compile_options(servicemoded PRIVATE -Wall -Wextra -Werror -O2 -fno-exceptions -fno-rtti -ffunction-sections -fdata-sections -fvisibility=hidden)
-target_link_options(servicemoded PRIVATE -pie -Wl,--gc-sections)
+target_link_options(servicemoded PRIVATE -pie -Wl,--gc-sections -Wl,-z,max-page-size=16384)
