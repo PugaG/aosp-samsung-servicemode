@@ -176,5 +176,113 @@ public final class DisplayDecoder {
         return visible ? new Result(Status.DISPLAY, rows, true) : result(Status.NO_UPDATE);
     }
 
+    /**
+     * Auto-detects the display format for strict STANDARD/WIDE full frames,
+     * optional 1-byte SIPC ucNumLine-prefixed frames, and variable-length frames
+     * (scoring both strides when payload.length is divisible by both 34 and 42).
+     */
+    public Result decodeAuto(byte[] payload) {
+        if (payload == null || payload.length == 0) return result(Status.NO_UPDATE);
+        boolean sawNoUpdate = false;
+        Result res = decode(payload, Format.STANDARD, Kind.FULL);
+        if (res.status == Status.DISPLAY) return res;
+        if (res.status == Status.NO_UPDATE) sawNoUpdate = true;
+        res = decode(payload, Format.WIDE, Kind.FULL);
+        if (res.status == Status.DISPLAY) return res;
+        if (res.status == Status.NO_UPDATE) sawNoUpdate = true;
+
+        // Check optional 1-byte SIPC ucNumLine prefix (1 + n * width)
+        if (payload.length > 1) {
+            int n = payload[0] & 0xFF;
+            if (n >= 1 && n <= 120) {
+                if (payload.length == 1 + n * Format.WIDE.width) {
+                    byte[] sliced = java.util.Arrays.copyOfRange(payload, 1, payload.length);
+                    Result sr = decodeFlexible(sliced, Format.WIDE);
+                    if (sr.status == Status.DISPLAY) return sr;
+                    if (sr.status == Status.NO_UPDATE) sawNoUpdate = true;
+                } else if (payload.length == 1 + n * Format.STANDARD.width) {
+                    byte[] sliced = java.util.Arrays.copyOfRange(payload, 1, payload.length);
+                    Result sr = decodeFlexible(sliced, Format.STANDARD);
+                    if (sr.status == Status.DISPLAY) return sr;
+                    if (sr.status == Status.NO_UPDATE) sawNoUpdate = true;
+                }
+            }
+        }
+
+        // Resolve stride collision when divisible by lcm(34, 42) = 714
+        boolean divStd = (payload.length % Format.STANDARD.width == 0)
+                && (payload.length / Format.STANDARD.width <= Format.STANDARD.rows);
+        boolean divWide = (payload.length % Format.WIDE.width == 0)
+                && (payload.length / Format.WIDE.width <= Format.WIDE.rows);
+        if (divStd && divWide) {
+            Result rStd = decodeFlexible(payload, Format.STANDARD);
+            Result rWide = decodeFlexible(payload, Format.WIDE);
+            if (rStd.status == Status.DISPLAY && rWide.status == Status.DISPLAY) {
+                return scoreFrame(payload, Format.WIDE) > scoreFrame(payload, Format.STANDARD)
+                        ? rWide : rStd;
+            }
+            if (rWide.status == Status.DISPLAY) return rWide;
+            if (rStd.status == Status.DISPLAY) return rStd;
+            if (rStd.status == Status.NO_UPDATE || rWide.status == Status.NO_UPDATE) {
+                sawNoUpdate = true;
+            }
+        } else if (divStd) {
+            Result rStd = decodeFlexible(payload, Format.STANDARD);
+            if (rStd.status == Status.DISPLAY) return rStd;
+            if (rStd.status == Status.NO_UPDATE) sawNoUpdate = true;
+        } else if (divWide) {
+            Result rWide = decodeFlexible(payload, Format.WIDE);
+            if (rWide.status == Status.DISPLAY) return rWide;
+            if (rWide.status == Status.NO_UPDATE) sawNoUpdate = true;
+        }
+        return sawNoUpdate ? result(Status.NO_UPDATE) : result(Status.MALFORMED);
+    }
+
+    private int scoreFrame(byte[] payload, Format format) {
+        int count = payload.length / format.width;
+        int score = 0;
+        int nonEmptyRows = 0;
+        for (int i = 0; i < count; i++) {
+            int start = i * format.width;
+            boolean allZero = true;
+            for (int p = start; p < start + format.width; p++) {
+                if (payload[p] != 0) {
+                    allZero = false;
+                    break;
+                }
+            }
+            if (allZero) continue;
+            nonEmptyRows++;
+
+            int h0 = payload[start] & 0xFF;
+            int h1 = payload[start + 1] & 0xFF;
+            if (h0 == i) score += 4;
+            else if (h0 <= count) score += 1;
+            if (h1 <= 1) score += 2;
+
+            int nulPos = start + 2;
+            while (nulPos < start + format.width && payload[nulPos] != 0) nulPos++;
+            boolean cleanPad = true;
+            for (int p = nulPos; p < start + format.width; p++) {
+                if (payload[p] != 0) {
+                    cleanPad = false;
+                    break;
+                }
+            }
+            score += cleanPad ? 3 : -4;
+
+            int printable = 0;
+            int bad = 0;
+            for (int p = start + 2; p < nulPos; p++) {
+                int b = payload[p] & 0xFF;
+                if (b >= 0x20 && b < 0x7F) printable++;
+                else bad++;
+            }
+            if (bad == 0 && printable > 0) score += 2;
+            else if (bad > 0) score -= 3 * bad;
+        }
+        return nonEmptyRows == 0 ? Integer.MIN_VALUE : (score * 100) / nonEmptyRows;
+    }
+
     private Result result(Status status) { return new Result(status, Collections.emptyList(), true); }
 }

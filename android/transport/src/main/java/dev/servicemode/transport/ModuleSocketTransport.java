@@ -116,6 +116,18 @@ public final class ModuleSocketTransport implements ServiceModeTransport {
     }
 
     @Override
+    public synchronized void closeSessionLocal(int slot) {
+        try {
+            if (socket != null) {
+                roundTrip(BridgeWireProtocol.MSG_CLOSE_SESSION, (byte) slot, new byte[] { 1 });
+            }
+        } catch (IOException ignored) {
+        } finally {
+            closeQuietly();
+        }
+    }
+
+    @Override
     public synchronized void disconnect() {
         closeQuietly();
     }

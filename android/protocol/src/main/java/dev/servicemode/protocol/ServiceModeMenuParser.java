@@ -88,12 +88,16 @@ public final class ServiceModeMenuParser {
                     return false; // Menu screen (e.g. [1] AP, [2] NET1, [3] NET2)
                 }
             }
+            String u = r.toUpperCase(Locale.US);
+            if (u.contains("RSRP") || u.contains("RSRQ") || u.contains("SINR")
+                    || u.contains("RSSI") || u.contains("EARFCN(") || u.contains("NR_ARFCN")) {
+                return false; // Read-only RF telemetry screen (e.g. *#0011# Basic Info)
+            }
             if (!hasPrompt) {
-                String u = r.toUpperCase(Locale.US);
                 if (u.contains("INPUT") || u.contains("KEY :") || u.contains("KEY:")
                         || u.contains("ENTER ") || u.contains("ASCII")
                         || u.contains("AP/NET") || u.contains("NET1") || u.contains("NET2")
-                        || u.contains("HEX") || u.contains("NV ")) {
+                        || u.contains("HEX")) {
                     hasPrompt = true;
                 }
             }
@@ -169,12 +173,20 @@ public final class ServiceModeMenuParser {
     public static final long REFRESH_DELAY_NORMAL_MS = 1500L;
 
     /**
-     * Returns true if row 0 indicates the modem has ended ServiceMode.
+     * Returns true if any of the first 3 non-empty rows indicates the modem has ended ServiceMode.
      */
     public static boolean isEndServiceModeScreen(List<String> rows) {
         if (rows == null || rows.isEmpty()) return false;
-        String r0 = rows.get(0);
-        return r0 != null && r0.contains("End service mode");
+        int checked = 0;
+        for (String r : rows) {
+            if (r == null) continue;
+            String t = r.trim();
+            if (t.isEmpty()) continue;
+            if (t.toLowerCase(Locale.US).contains("end service mode")) return true;
+            checked++;
+            if (checked >= 3) break;
+        }
+        return false;
     }
 
     /**
@@ -188,8 +200,14 @@ public final class ServiceModeMenuParser {
         if (isAsciiInputScreen(rows)) return false;
         String r0 = rows.get(0) == null ? "" : rows.get(0);
         String r1 = rows.size() > 1 && rows.get(1) != null ? rows.get(1) : "";
-        boolean hasBracketMenu = extractSelectableKey(r0) != null
-                || extractSelectableKey(r1) != null;
+        boolean hasBracketMenu = false;
+        int scanLimit = Math.min(6, rows.size());
+        for (int i = 0; i < scanLimit; i++) {
+            if (extractSelectableKey(rows.get(i)) != null) {
+                hasBracketMenu = true;
+                break;
+            }
+        }
         if (hasBracketMenu) {
             // TmpFixFunc(): incomplete band menus still need a fast refresh.
             boolean bandPrefix = r0.contains("Automatic[")

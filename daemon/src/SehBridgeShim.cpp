@@ -383,21 +383,21 @@ int smd_hidl_attach_responses(int32_t slotIndex) {
             return 0;  // Idempotent: already registered for this slot.
         }
         if (!gBridge.threadpoolConfigured) {
-            std::mutex readyMtx;
-            std::condition_variable readyCv;
-            bool ready = false;
-            ::android::hardware::configureRpcThreadpool(2, true);
-            std::thread([&readyMtx, &readyCv, &ready]() {
+            static std::mutex readyMtx;
+            static std::condition_variable readyCv;
+            static bool ready = false;
+            ::android::hardware::configureRpcThreadpool(2, false);
+            std::thread([]() {
                 {
                     std::lock_guard<std::mutex> lk(readyMtx);
                     ready = true;
+                    readyCv.notify_one();
                 }
-                readyCv.notify_one();
                 std::fprintf(stderr, "bridge_shim: hwbinder RPC thread started\n");
                 ::android::hardware::joinRpcThreadpool();
             }).detach();
             std::unique_lock<std::mutex> lk(readyMtx);
-            readyCv.wait(lk, [&ready]() { return ready; });
+            readyCv.wait(lk, []() { return ready; });
             gBridge.threadpoolConfigured = true;
         }
         if (gBridge.responses[slotIndex] == nullptr) {

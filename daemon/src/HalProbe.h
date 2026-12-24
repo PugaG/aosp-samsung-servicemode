@@ -227,7 +227,9 @@ inline OwnerPids scanOwnerPids() {
             if (pids.mgrPid.empty()) pids.mgrPid = name;
         } else if (std::strcmp(comm, "rild") == 0 ||
                    std::strcmp(comm, "mtkrild") == 0 ||
+                   std::strcmp(comm, "mtkfusionrild") == 0 ||
                    std::strcmp(comm, "qcrild") == 0 ||
+                   std::strcmp(comm, "qcrilNrd") == 0 ||
                    std::strcmp(comm, "rild_exynos") == 0) {
             if (pids.rildPid.empty()) pids.rildPid = name;
         }
@@ -317,7 +319,7 @@ inline std::string buildProbeJson(bool certPinsConfigured,
     auto tf = [](bool b) { return b ? "true" : "false"; };
     std::string js;
     js.reserve(704);
-    js += "{\"protocolVersion\":1,\"milestone\":\"0.1.1\",\"daemonVersion\":\"0.1.1\",\"model\":\"";
+    js += "{\"protocolVersion\":1,\"milestone\":\"0.1.2\",\"daemonVersion\":\"0.1.2\",\"model\":\"";
     js += jsonEscape(model);
     js += "\",\"device\":\"";
     js += jsonEscape(device);

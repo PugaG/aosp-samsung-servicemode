@@ -192,6 +192,76 @@ public final class ProtocolTests {
                         && "T?C".equals(flexNonAscii.rows.get(0).text),
                 "decodeFlexible sanitizes 0xB0 to '?'");
 
+        // 11. decodeAuto resolves 714-byte (17x42 vs 21x34) stride collision via scoring
+        byte[] wide17 = new byte[17 * 42];
+        for (int i = 0; i < 17; i++) {
+            int off = i * 42;
+            wide17[off] = (byte) i;
+            wide17[off + 1] = 0;
+            byte[] rowBytes = ("WIDE ROW " + i).getBytes(StandardCharsets.US_ASCII);
+            System.arraycopy(rowBytes, 0, wide17, off + 2, rowBytes.length);
+        }
+        DisplayDecoder.Result autoWide = dec.decodeAuto(wide17);
+        check(autoWide.status == DisplayDecoder.Status.DISPLAY
+                        && autoWide.rows.size() == 17
+                        && "WIDE ROW 0".equals(autoWide.rows.get(0).text)
+                        && "WIDE ROW 1".equals(autoWide.rows.get(1).text),
+                "decodeAuto picks WIDE(42) for 714-byte 17-row wide frame");
+
+        // 12. decodeAuto strips optional 1-byte SIPC ucNumLine prefix
+        byte[] sipcPrefixed = new byte[1 + 5 * 42];
+        sipcPrefixed[0] = 5;
+        for (int i = 0; i < 5; i++) {
+            int off = 1 + i * 42;
+            sipcPrefixed[off] = (byte) i;
+            sipcPrefixed[off + 1] = 0;
+            byte[] rowBytes = ("SIPC " + i).getBytes(StandardCharsets.US_ASCII);
+            System.arraycopy(rowBytes, 0, sipcPrefixed, off + 2, rowBytes.length);
+        }
+        DisplayDecoder.Result autoSipc = dec.decodeAuto(sipcPrefixed);
+        check(autoSipc.status == DisplayDecoder.Status.DISPLAY
+                        && autoSipc.rows.size() == 5
+                        && "SIPC 4".equals(autoSipc.rows.get(4).text),
+                "decodeAuto strips 1-byte ucNumLine prefix");
+
+        // 13. Cross-vendor ServiceModeMenuParser heuristics
+        check(!ServiceModeMenuParser.isLiveStatusScreen(java.util.Arrays.asList(
+                        "HEADER LINE 1", "HEADER LINE 2", "HEADER LINE 3", "[1] DEBUG")),
+                "isLiveStatusScreen false when [1] appears after 3 header lines");
+        check(ServiceModeMenuParser.isEndServiceModeScreen(java.util.Arrays.asList(
+                        "", "END SERVICE MODE")),
+                "isEndServiceModeScreen case-insensitive across first 3 non-empty rows");
+        check(!ServiceModeMenuParser.isAsciiInputScreen(java.util.Arrays.asList(
+                        "NV CHECKSUM INFO", "PASS")),
+                "isAsciiInputScreen ignores read-only NV CHECKSUM screen");
+        check(ServiceModeMenuParser.isAsciiInputScreen(java.util.Arrays.asList(
+                        "ENTER EARFCN")),
+                "isAsciiInputScreen detects EARFCN input prompt");
+        check(ServiceModeMenuParser.isLiveStatusScreen(java.util.Arrays.asList(
+                        "BASIC INFORMATION", "EARFCN(DL/UL): 1850/19850", "RSRP:-92 RSRQ:-11"))
+                        && !ServiceModeMenuParser.isAsciiInputScreen(java.util.Arrays.asList(
+                        "BASIC INFORMATION", "EARFCN(DL/UL): 1850/19850", "RSRP:-92 RSRQ:-11")),
+                "isLiveStatusScreen true and isAsciiInputScreen false for *#0011# EARFCN telemetry");
+
+        // Sparse 714-byte (17x42) WIDE frame: only rows 0..2 populated, rows 3..16 all zeros
+        byte[] sparseWide17 = new byte[17 * 42];
+        for (int i = 0; i < 3; i++) {
+            int off = i * 42;
+            sparseWide17[off] = (byte) i;
+            sparseWide17[off + 1] = 0;
+            byte[] rowBytes = ("SPARSE WIDE ROW " + i).getBytes(StandardCharsets.US_ASCII);
+            System.arraycopy(rowBytes, 0, sparseWide17, off + 2, rowBytes.length);
+        }
+        DisplayDecoder.Result sparseAuto = dec.decodeAuto(sparseWide17);
+        check(sparseAuto.status == DisplayDecoder.Status.DISPLAY
+                        && sparseAuto.rows.size() == 17
+                        && "SPARSE WIDE ROW 1".equals(sparseAuto.rows.get(1).text),
+                "decodeAuto picks WIDE(42) for sparse 714-byte frame");
+
+        // All-blank 3400-byte frame must return NO_UPDATE, not MALFORMED
+        check(dec.decodeAuto(new byte[100 * 34]).status == DisplayDecoder.Status.NO_UPDATE,
+                "decodeAuto returns NO_UPDATE for all-blank 3400-byte frame");
+
         System.out.println("ALL " + passed + " PROTOCOL TESTS PASSED");
     }
 }

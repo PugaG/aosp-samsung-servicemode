@@ -38,6 +38,7 @@ public interface ServiceModeTransport {
     }
     byte[] sendRaw(int slot, byte[] frame) throws IOException;
     void closeSession(int slot);
+    default void closeSessionLocal(int slot) { closeSession(slot); }
     default void disconnect() {}
     default void setUnsolicitedListener(UnsolicitedListener listener) {}
     default void drainIndications() {}

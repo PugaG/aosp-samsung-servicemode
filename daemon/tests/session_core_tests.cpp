@@ -129,6 +129,18 @@ int main() {
     assert(death.linked == smd::kInvalidToken);
     std::printf("PASS: Client death teardown hook\n");
 
-    std::printf("ALL 5 DAEMON SESSION CORE TESTS PASSED\n");
+    // 6. Local close unlinks token and returns to IDLE without sending EXIT
+    assert(core.acknowledgeUnverifiedBlock(42) == smd::SessionStatus::OK);
+    auto rOpen3 = core.openSession(99, 0, 0x04, 0x01);
+    assert(rOpen3.status == smd::SessionStatus::OK);
+    assert(death.linked == 99);
+    int callsBeforeLocal = sub.callCount;
+    assert(core.closeSessionLocal(99, rOpen3.sessionGen) == smd::SessionStatus::OK);
+    assert(sub.callCount == callsBeforeLocal);
+    assert(death.linked == smd::kInvalidToken);
+    assert(core.getState() == smd::SessionState::IDLE);
+    std::printf("PASS: closeSessionLocal teardown\n");
+
+    std::printf("ALL 6 DAEMON SESSION CORE TESTS PASSED\n");
     return 0;
 }

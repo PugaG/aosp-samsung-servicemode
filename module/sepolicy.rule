@@ -35,6 +35,8 @@ allow magisk service_manager_type service_manager { find }
 allow magisk rild binder { call transfer }
 allow magisk vendor_rild binder { call transfer }
 allow magisk mtkrild binder { call transfer }
+allow magisk qcrild binder { call transfer }
+allow magisk vendor_qcrild binder { call transfer }
 allow magisk hal_radio_default binder { call transfer }
 
 allow su hwservicemanager binder { call transfer }
@@ -43,6 +45,8 @@ allow su service_manager_type service_manager { find }
 allow su rild binder { call transfer }
 allow su vendor_rild binder { call transfer }
 allow su mtkrild binder { call transfer }
+allow su qcrild binder { call transfer }
+allow su vendor_qcrild binder { call transfer }
 allow su hal_radio_default binder { call transfer }
 
 allow ksu hwservicemanager binder { call transfer }
@@ -51,6 +55,8 @@ allow ksu service_manager_type service_manager { find }
 allow ksu rild binder { call transfer }
 allow ksu vendor_rild binder { call transfer }
 allow ksu mtkrild binder { call transfer }
+allow ksu qcrild binder { call transfer }
+allow ksu vendor_qcrild binder { call transfer }
 allow ksu hal_radio_default binder { call transfer }
 
 # Allow reverse binder callbacks from rild/vendor_rild/mtkrild/hal_radio_default back into servicemoded
@@ -63,6 +69,12 @@ allow vendor_rild ksu binder { call transfer }
 allow mtkrild magisk binder { call transfer }
 allow mtkrild su binder { call transfer }
 allow mtkrild ksu binder { call transfer }
+allow qcrild magisk binder { call transfer }
+allow qcrild su binder { call transfer }
+allow qcrild ksu binder { call transfer }
+allow vendor_qcrild magisk binder { call transfer }
+allow vendor_qcrild su binder { call transfer }
+allow vendor_qcrild ksu binder { call transfer }
 allow hal_radio_default magisk binder { call transfer }
 allow hal_radio_default su binder { call transfer }
 allow hal_radio_default ksu binder { call transfer }

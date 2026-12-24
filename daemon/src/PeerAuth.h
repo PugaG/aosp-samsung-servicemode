@@ -289,8 +289,12 @@ public:
         struct stat st {};
         if (stat(certFilePath_.c_str(), &st) == 0) {
             lastCertMtime_ = st.st_mtime;
+            lastCertMtimeNsec_ = st.st_mtim.tv_nsec;
+            lastCertSize_ = st.st_size;
         } else {
             lastCertMtime_ = 0;
+            lastCertMtimeNsec_ = 0;
+            lastCertSize_ = 0;
         }
         FILE* fp = std::fopen(certFilePath_.c_str(), "rb");
         if (!fp) return;
@@ -322,7 +326,9 @@ public:
         bool changed = false;
         {
             std::lock_guard<std::mutex> lock(mu_);
-            changed = (st.st_mtime != lastCertMtime_);
+            changed = (st.st_mtime != lastCertMtime_)
+                    || (st.st_mtim.tv_nsec != lastCertMtimeNsec_)
+                    || (st.st_size != lastCertSize_);
         }
         if (changed) {
             reloadAllowedCerts();
@@ -483,7 +489,7 @@ private:
 
     static std::string resolveApkPath(uid_t uid, const std::string& pkg) {
         uint32_t userId = static_cast<uint32_t>(uid) / 100000u;
-        std::string cmd = "/system/bin/timeout 3 /system/bin/pm path --user " + std::to_string(userId) +
+        std::string cmd = "/system/bin/timeout 3 /system/bin/cmd package path --user " + std::to_string(userId) +
                 " " + pkg + " 2>/dev/null";
         std::string out = runCommand(cmd);
         size_t pos = 0;
@@ -535,6 +541,8 @@ private:
     std::set<std::string> allowedCerts_;
     std::unordered_map<std::string, PeerInfo> cache_;
     time_t lastCertMtime_ = 0;
+    long lastCertMtimeNsec_ = 0;
+    off_t lastCertSize_ = 0;
 };
 
 }  // namespace smd

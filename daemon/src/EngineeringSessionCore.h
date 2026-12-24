@@ -410,6 +410,27 @@ public:
         return outStatus;
     }
 
+    // Tears down an active session locally when the modem already exited ("End service mode"),
+    // unlinking the client token without sending a redundant EXIT frame or clearing radioDied_.
+    SessionStatus closeSessionLocal(TokenId clientToken, int64_t sessionGen) {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            const SessionStatus pre = validateActiveOwnerLocked(clientToken, sessionGen);
+            if (pre != SessionStatus::OK) return pre;
+            clearActiveLocked();
+            state_ = SessionState::IDLE;
+            unverifiedReason_ = UnverifiedReason::NONE;
+            ownerDiedDuringFlight_ = false;
+        }
+        deathRegistry_.unlinkToken(clientToken);
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (radioDied_) {
+            state_ = SessionState::RADIO_UNAVAILABLE;
+            return SessionStatus::ERR_RADIO_UNAVAILABLE;
+        }
+        return SessionStatus::OK;
+    }
+
     void onClientDied(TokenId clientToken) {
         int32_t slotToClose = -1;
         int32_t modeToClose = 0;

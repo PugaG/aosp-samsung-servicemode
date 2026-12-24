@@ -348,6 +348,14 @@ void onShimRadioDied(void* ctx) {
     if (c->core) c->core->onRadioDied();
 }
 
+void recycleShim(smd::MultiHalRawSubmitter& submitter, ShimCallbackCtx& shimCtx) {
+    submitter.unloadShim();
+    shimCtx.radioGen += 1;
+    if (shimCtx.transport) {
+        (void)shimCtx.transport->advanceRadioGeneration(shimCtx.radioGen);
+    }
+}
+
 void handleClient(int fd,
                   int serverFd,
                   smd::PeerAuthenticator& auth,
@@ -423,12 +431,10 @@ void handleClient(int fd,
                 }
                 if (core.getState() == smd::SessionState::RADIO_UNAVAILABLE) {
                     // Radio restarted (e.g. after vendor.sehradiomanager stop); recycle shim & generation.
-                    submitter.unloadShim();
+                    recycleShim(submitter, shimCtx);
                     shimAttached = false;
                     backend = detectPreferredBackend();
                     submitter.setBackend(backend);
-                    shimCtx.radioGen += 1;
-                    (void)shimCtx.transport->advanceRadioGeneration(shimCtx.radioGen);
                     (void)core.resetAfterRadioRestart();
                     std::fprintf(stderr, "servicemoded: recycled radio generation=%llu\n",
                                  static_cast<unsigned long long>(shimCtx.radioGen));
@@ -444,7 +450,7 @@ void handleClient(int fd,
                 } else if (st == smd::SessionState::UNVERIFIED_BLOCKED) {
                     // Recycle shim BEFORE reloading it below so OPEN_SESSION always
                     // runs with a freshly attached ISehBridge for req.slot.
-                    submitter.unloadShim();
+                    recycleShim(submitter, shimCtx);
                     shimAttached = false;
                     (void)core.acknowledgeUnverifiedBlock(clientToken);
                 }
@@ -470,7 +476,7 @@ void handleClient(int fd,
                     }
                     if (!ok) {
                         std::string err = submitter.lastError();
-                        submitter.unloadShim();
+                        recycleShim(submitter, shimCtx);
                         std::fprintf(stderr, "servicemoded: shim setup failed: %s\n",
                                      err.c_str());
                         rsp = smd::encodeErrorFrame(
@@ -509,7 +515,7 @@ void handleClient(int fd,
                             shimCtx.activeClientSlot = -1;
                         }
                         if (shimAttached) {
-                            submitter.unloadShim();
+                            recycleShim(submitter, shimCtx);
                             shimAttached = false;
                         }
                     }
@@ -526,6 +532,12 @@ void handleClient(int fd,
                 if (activeGen == 0) {
                     rsp = smd::encodeErrorFrame(
                             smd::ErrCode::BAD_FRAME, req.slot, "no_active_session");
+                    break;
+                }
+                auto snap = core.getSnapshot();
+                if (snap.activeSlot != static_cast<int32_t>(req.slot)) {
+                    rsp = smd::encodeErrorFrame(
+                            smd::ErrCode::BAD_FRAME, req.slot, "slot_mismatch");
                     break;
                 }
                 smd::SessionResult res = core.sendRawFrame(clientToken, activeGen, req.payload);
@@ -546,7 +558,7 @@ void handleClient(int fd,
                             shimCtx.activeClientSlot = -1;
                         }
                         if (shimAttached) {
-                            submitter.unloadShim();
+                            recycleShim(submitter, shimCtx);
                             shimAttached = false;
                         }
                     }
@@ -560,19 +572,34 @@ void handleClient(int fd,
                 break;
             }
             case smd::MsgType::CLOSE_SESSION: {
+                bool localOnly = (!req.payload.empty() && req.payload[0] == 1);
                 if (activeGen != 0) {
-                    auto st = core.closeSession(clientToken, activeGen);
-                    activeGen = 0;
-                    {
-                        std::lock_guard<std::mutex> lock(shimCtx.writeMutex);
-                        shimCtx.activeClientSlot = -1;
-                    }
-                    // On a confirmed EXIT reply (OK), unregister ISehBridge cleanly
-                    // and reset session core so the next app open works immediately.
-                    if (st == smd::SessionStatus::OK) {
-                        submitter.unloadShim();
+                    smd::SessionStatus st = smd::SessionStatus::OK;
+                    if (localOnly) {
+                        // Modem already sent "End service mode"; tear down locally without
+                        // waiting 3.5s for a redundant EXIT reply or clearing radioDied_.
+                        st = core.closeSessionLocal(clientToken, activeGen);
+                        activeGen = 0;
+                        {
+                            std::lock_guard<std::mutex> lock(shimCtx.writeMutex);
+                            shimCtx.activeClientSlot = -1;
+                        }
+                        recycleShim(submitter, shimCtx);
                         shimAttached = false;
-                        (void)core.acknowledgeUnverifiedBlock(clientToken);
+                    } else {
+                        st = core.closeSession(clientToken, activeGen);
+                        activeGen = 0;
+                        {
+                            std::lock_guard<std::mutex> lock(shimCtx.writeMutex);
+                            shimCtx.activeClientSlot = -1;
+                        }
+                        // On a confirmed EXIT reply (OK), unregister ISehBridge cleanly
+                        // and reset session core so the next app open works immediately.
+                        if (st == smd::SessionStatus::OK) {
+                            recycleShim(submitter, shimCtx);
+                            shimAttached = false;
+                            (void)core.acknowledgeUnverifiedBlock(clientToken);
+                        }
                     }
                     std::string body = std::string("{\"closed\":true,\"status\":\"") +
                                        smd::sessionStatusName(st) + "\",\"sessionState\":\"" +
@@ -613,10 +640,10 @@ void handleClient(int fd,
         std::fprintf(stderr, "servicemoded: client disconnected during session gen=%lld (onClientDied teardown)\n",
                      static_cast<long long>(activeGen));
         core.onClientDied(clientToken);
-        submitter.unloadShim();
+        recycleShim(submitter, shimCtx);
         (void)core.acknowledgeUnverifiedBlock(clientToken);
     } else if (shimAttached) {
-        submitter.unloadShim();
+        recycleShim(submitter, shimCtx);
     }
     std::fprintf(stderr, "servicemoded: closed uid=%u pid=%d\n", peer.uid, peer.pid);
 }
@@ -720,7 +747,7 @@ int main(int argc, char** argv) {
     shimCtx.core = &sessionCore;
     shimCtx.radioGen = 1;
 
-    std::fprintf(stderr, "servicemoded: v0.1.1 listening on %s (certs=%s, hal=%s)\n",
+    std::fprintf(stderr, "servicemoded: v0.1.2 listening on %s (certs=%s, hal=%s)\n",
                  sockPath.c_str(),
                  auth.hasPinnedCerts() ? "pinned" : "none",
                  smd::halBackendName(submitter.backend()));

@@ -1,6 +1,6 @@
 # AOSP Samsung ServiceMode (APK + Magisk/KernelSU Module)
 
-**Current version:** `0.1.1` (`versionCode=2`)
+**Current version:** `0.1.2` (`versionCode=3`)
 
 ## Hard Constraints
 - Target: Rooted Samsung devices on official/unmodified LineageOS and AOSP Custom ROMs (Magisk, KernelSU, APatch).
@@ -11,13 +11,13 @@
 - Module requirements:
   - Lives solely in `/data/adb/modules/samsung_servicemode_bridge` (survives in `/data` across A-only LineageOS OTAs; resumes automatically once Magisk/KSU root is restored).
   - Never overwrites `/system_ext/bin/sehradiomanager` or ships device-specific system binary replacements.
-  - Runs under SELinux `Enforcing` using a scoped `servicemode_bridge_socket` (`mlstrustedobject`) policy in `module/sepolicy.rule` (covering `magisk`/APatch, `su`, `ksu`, and `rild`/`vendor_rild`/`mtkrild`/`hal_radio_default`).
+  - Runs under SELinux `Enforcing` using a scoped `servicemode_bridge_socket` (`mlstrustedobject`) policy in `module/sepolicy.rule` (covering `magisk`/APatch, `su`, `ksu`, and `rild`/`vendor_rild`/`mtkrild`/`qcrild`/`vendor_qcrild`/`hal_radio_default`).
 
 ## Architecture Overview
 1. **`android/protocol` (Pure JVM)**
    - Ports `SamsungOemFrameEncoder` (including `ParseKeyValueForModem()` normalization) and `DisplayDecoder` (strict `decode()` with zero-`CharsetDecoder` ASCII fast path + `decodeFlexible()` fallback for variable row counts / non-ASCII sanitization).
    - Provides `BridgeWireProtocol` for the local Unix socket framing and `ServiceModeMenuParser` for start-of-row bracket menu parsing, `Automatic[1]` band rows, `isAsciiInputScreen()` detection (excluding multi-item menu screens), and `isLiveStatusScreen()` auto-refresh heuristics.
-   - Standalone JVM unit tests in `ProtocolTests.java` (**50/50 passing**).
+   - Standalone JVM unit tests in `ProtocolTests.java` (**59/59 passing**).
 
 2. **`android/transport` (Android Library)**
    - Single `ServiceModeTransport` contract (`connect`, `probeCapabilities`, `openSession(slot)`, `sendCommand`, `endSession`).
@@ -35,7 +35,7 @@
 
 4. **`daemon/` (`servicemoded` — Standalone ARM64 C++20 Binary + `libservicemode_hidl_shim.so` + `libservicemode_aidl_shim.so`)**
    - **Peer Authentication (`SO_PEERCRED` + APK v2/v3 Cert Pin):**
-     - Resolves `(uid -> package)` via `/system/bin/timeout 3 /system/bin/cmd package list packages --user <userId> --uid <fullUid>` and APK path via `/system/bin/timeout 3 /system/bin/pm path --user <userId>` (verifying `/data/app/`, `/system/`, or `/product/` prefix and `uid 0`/`1000` ownership).
+     - Resolves `(uid -> package)` via `/system/bin/timeout 3 /system/bin/cmd package list packages --user <userId> --uid <fullUid>` and APK path via `/system/bin/timeout 3 /system/bin/cmd package path --user <userId>` (verifying `/data/app/`, `/system/`, or `/product/` prefix and `uid 0`/`1000` ownership).
      - Verifies the APK signing block (v2/v3) SHA-256 in-process against `/data/adb/modules/samsung_servicemode_bridge/allowed_certs.txt` (dynamically reloaded on mtime change; fails closed if deleted).
      - Caches results by `(uid, /proc/<pid>/stat starttime)` and never caches when `starttime == "0"`.
      - Replace the debug keystore SHA-256 in `module/allowed_certs.txt` with your release keystore SHA-256 before public distribution.
@@ -44,7 +44,7 @@
      - Detects chipset (`ro.hardware`, `ro.board.platform`) → `qcom` / `exynos` / `mtk` / `unknown`.
      - Scans `/vendor/etc/vintf/manifest.xml`, `/vendor/etc/vintf/manifest/*.xml`, `/odm/etc/vintf/manifest.xml`, and `/odm/etc/vintf/manifest/*.xml` (format-aware for `format="aidl"` vs `format="hidl"`).
      - Probes HIDL `vendor.samsung.hardware.radio.bridge@2.0::ISehBridge`, `@2.1::ISehBridge`, legacy `ISehRadio`, and AIDL `ISehRadioNetwork` / `ISehRadioBridge` via `lshal -i` (with `hasLshal` fallback) and `service list`.
-     - Reports `daemonContext`, `rildContext` (`rild`/`mtkrild`/`qcrild`/`rild_exynos`), `socketLabelOk` (live `lgetxattr` check in `--probe-once`), and `lastShimError`.
+     - Reports `daemonContext`, `rildContext` (`rild`/`mtkrild`/`mtkfusionrild`/`qcrild`/`qcrilNrd`/`rild_exynos`), `socketLabelOk` (live `lgetxattr` check in `--probe-once`), and `lastShimError`.
      - Reports `aidlShimPresent` and `hidlShimPresent`, setting `liveSupported` when either bridge shim matches an active backend, with automatic runtime HIDL → AIDL fallback when `ISehBridge` fails while `ISehRadioBridge` is live.
      - Reports `ownerConflict: false` when a non-conflicting `ISehBridge`/`ISehRadioBridge` backend is present alongside `sehradiomanager`.
    - **Dual Side-Channel Shims (`SehBridgeShim.cpp` + `SehAidlBridgeShim.cpp`):**
@@ -65,7 +65,7 @@
   - `0x01` `HELLO_REQ` / `0x81` `HELLO_RSP` (UTF-8 JSON probe payload)
   - `0x02` `OPEN_SESSION` (slot `0` or `1`)
   - `0x03` `SEND_RAW` (raw bytes from `SamsungOemFrameEncoder`)
-  - `0x04` `CLOSE_SESSION`
+  - `0x04` `CLOSE_SESSION` (optional 1-byte `localOnly = 1` payload for modem-initiated exit)
   - `0x05` `PING` / `0x85` `PONG`
   - `0x83` `FRAME_EVENT` (raw modem screen payload for `DisplayDecoder`)
   - `0x84` `IND_EVENT` (unsolicited `ISehBridgeIndication::hookRaw` frame)
