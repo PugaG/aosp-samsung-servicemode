@@ -158,6 +158,15 @@ inline void scanFileForVintf(const char* path, VintfFlags* flags) {
         if (blockEnd == std::string::npos) blockEnd = xml.size();
         std::string body = xml.substr(tagEnd + 1, blockEnd - (tagEnd + 1));
 
+        bool isOverride = openTag.find("override=\"true\"") != std::string::npos
+                || openTag.find("override='true'") != std::string::npos;
+        bool hasEndpoint = body.find("<interface") != std::string::npos
+                || body.find("<fqname") != std::string::npos;
+        if (isOverride && !hasEndpoint) {
+            pos = (blockEnd < xml.size()) ? (blockEnd + 6) : xml.size();
+            continue;
+        }
+
         bool isAidl = openTag.find("format=\"aidl\"") != std::string::npos
                 || openTag.find("format='aidl'") != std::string::npos;
         bool isHidl = openTag.find("format=\"hidl\"") != std::string::npos
@@ -320,7 +329,7 @@ inline std::string buildProbeJson(bool certPinsConfigured,
     auto tf = [](bool b) { return b ? "true" : "false"; };
     std::string js;
     js.reserve(704);
-    js += "{\"protocolVersion\":1,\"milestone\":\"0.1.3\",\"daemonVersion\":\"0.1.3\",\"model\":\"";
+    js += "{\"protocolVersion\":1,\"milestone\":\"0.1.4\",\"daemonVersion\":\"0.1.4\",\"model\":\"";
     js += jsonEscape(model);
     js += "\",\"device\":\"";
     js += jsonEscape(device);

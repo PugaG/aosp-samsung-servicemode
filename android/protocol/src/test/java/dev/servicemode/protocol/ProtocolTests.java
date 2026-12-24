@@ -306,6 +306,16 @@ public final class ProtocolTests {
         check(dec.decodeAuto(dirty5160).status == DisplayDecoder.Status.MALFORMED,
                 "decodeAuto rejects 5160-byte frame with non-zero tail");
 
+        // 14. MediaTek colon-bracket menu rows (SM-A156E)
+        check(Character.valueOf('2').equals(
+                ServiceModeMenuParser.extractSelectableKey("NR Setting : [2] ENABLE_NSA_ONLY")),
+                "extractSelectableKey supports MTK NR Setting : [2]");
+        check(ServiceModeMenuParser.extractSelectableKey("Slice ID SD[0]       :") == null,
+                "extractSelectableKey ignores MTK telemetry Slice ID SD[0] :");
+        check(!ServiceModeMenuParser.isLiveStatusScreen(Arrays.asList(
+                "NR Setting : [1] ENABLE_SA_NSA", "NR Setting : [2] ENABLE_NSA_ONLY")),
+                "isLiveStatusScreen false for MTK NR Setting menu");
+
         System.out.println("ALL " + passed + " PROTOCOL TESTS PASSED");
     }
 }

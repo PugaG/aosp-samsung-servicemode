@@ -24,6 +24,22 @@ if [ ! -x "$BIN" ]; then
   exit 1
 fi
 
+# Fallback: ensure sepolicy.rule is loaded even on fresh Magisk/APatch/KSU installs where
+# preinit policy wasn't applied on the first boot after flashing.
+if [ -f "$MODDIR/sepolicy.rule" ]; then
+  if command -v magiskpolicy >/dev/null 2>&1; then
+    magiskpolicy --live --apply "$MODDIR/sepolicy.rule" >/dev/null 2>&1 || true
+  elif [ -x /data/adb/magisk/magiskpolicy ]; then
+    /data/adb/magisk/magiskpolicy --live --apply "$MODDIR/sepolicy.rule" >/dev/null 2>&1 || true
+  elif [ -x /data/adb/ap/bin/magiskpolicy ]; then
+    /data/adb/ap/bin/magiskpolicy --live --apply "$MODDIR/sepolicy.rule" >/dev/null 2>&1 || true
+  elif command -v ksud >/dev/null 2>&1; then
+    ksud sepolicy apply "$MODDIR/sepolicy.rule" >/dev/null 2>&1 || true
+  elif [ -x /data/adb/ksu/bin/ksud ]; then
+    /data/adb/ksu/bin/ksud sepolicy apply "$MODDIR/sepolicy.rule" >/dev/null 2>&1 || true
+  fi
+fi
+
 # Exponential crash-backoff loop: 1s -> 5s -> 30s (capped at 60s on repeated crashes)
 (
   window_start="$(date +%s)"

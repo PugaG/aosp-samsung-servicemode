@@ -1,6 +1,6 @@
 # AOSP Samsung ServiceMode (APK + Magisk/KernelSU Module)
 
-**Current version:** `0.1.3` (`versionCode=4`)
+**Current version:** `0.1.4` (`versionCode=5`)
 
 ## Hard Constraints
 - Target: Rooted Samsung devices on official/unmodified LineageOS and AOSP Custom ROMs (Magisk, KernelSU, APatch).
@@ -17,7 +17,7 @@
 1. **`android/protocol` (Pure JVM)**
    - Ports `SamsungOemFrameEncoder` (including `ParseKeyValueForModem()` normalization) and `DisplayDecoder` (strict `decode()` with zero-`CharsetDecoder` ASCII fast path + `decodeAuto()` / `decodeFlexible()` fallback for variable row counts, `3500`/`5160`-byte padded Exynos/WIDE frames, 1-byte SIPC `ucNumLine` prefix stripping, normalized stride scoring, and non-ASCII sanitization).
    - Provides `BridgeWireProtocol` for the local Unix socket framing and `ServiceModeMenuParser` for start-of-row bracket menu parsing, `Automatic[1]` band rows, `isAsciiInputScreen()` detection (excluding multi-item menu screens), and `isLiveStatusScreen()` auto-refresh heuristics.
-   - Standalone JVM unit tests in `ProtocolTests.java` (**66/66 passing**).
+   - Standalone JVM unit tests in `ProtocolTests.java` (**69/69 passing**).
 
 2. **`android/transport` (Android Library)**
    - Single `ServiceModeTransport` contract (`connect`, `probeCapabilities`, `openSession(slot)`, `sendCommand`, `endSession`).

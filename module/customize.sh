@@ -34,5 +34,5 @@ fi
 set_perm "$MODPATH/service.sh" 0 0 0755
 [ -f "$MODPATH/action.sh" ] && set_perm "$MODPATH/action.sh" 0 0 0755
 [ -f "$MODPATH/uninstall.sh" ] && set_perm "$MODPATH/uninstall.sh" 0 0 0755
-ui_print "- Samsung ServiceMode Bridge installed (v0.1.3, HIDL ISehBridge@2.0 + AIDL ISehRadioBridge V1)"
+ui_print "- Samsung ServiceMode Bridge installed (v0.1.4, HIDL ISehBridge@2.0 + AIDL ISehRadioBridge V1)"
 ui_print "- Note: On A-only devices, OTAs remove root; this module stays in /data/adb/modules and resumes once root is restored."

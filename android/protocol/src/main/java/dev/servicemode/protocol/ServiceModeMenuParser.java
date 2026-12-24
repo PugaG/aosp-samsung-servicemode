@@ -12,6 +12,10 @@ public final class ServiceModeMenuParser {
     // Matches "1) Label", "1. Label", and Samsung band rows like "Automatic[1]"
     private static final Pattern PUNCT_KEY = Pattern.compile("^\\s*([0-9A-Za-z])[).]\\s+");
     private static final Pattern AUTOMATIC_BRACKET_KEY = Pattern.compile("^\\s*Automatic\\s*\\[([0-9A-Za-z])]");
+    // Matches MediaTek Samsung rows like "NR Setting : [2] ENABLE_NSA_ONLY" while ignoring
+    // RF telemetry rows like "Slice ID SD[0]       :" or "NR [n78] RSRP:-95".
+    private static final Pattern COLON_BRACKET_KEY =
+            Pattern.compile("^\\s*[A-Za-z0-9 /_-]+:\\s*\\[\\s*([0-9A-Za-z])\\s*]\\s+\\S");
 
     private static boolean isHex2(String s) {
         return s.length() == 2
@@ -55,6 +59,13 @@ public final class ServiceModeMenuParser {
         Matcher am = AUTOMATIC_BRACKET_KEY.matcher(row);
         if (am.find()) {
             return parseKeyValueForModem(am.group(1).charAt(0));
+        }
+        Matcher cm = COLON_BRACKET_KEY.matcher(row);
+        if (cm.find()) {
+            char mapped = parseKeyValueForModem(cm.group(1).charAt(0));
+            if (SamsungOemFrameEncoder.isAllowedKey(mapped)) {
+                return mapped;
+            }
         }
         Matcher pm = PUNCT_KEY.matcher(row);
         if (pm.find()) {
