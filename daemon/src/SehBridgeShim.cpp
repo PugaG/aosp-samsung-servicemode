@@ -331,6 +331,9 @@ int smd_hidl_init(smd_raw_rsp_cb rspCb,
     gBridge.ctx = ctx;
     gBridge.generation = generation;
     for (int i = 0; i < 2; ++i) {
+        if (gBridge.baseServices[i] != nullptr && gDeathRecipient != nullptr) {
+            (void)gBridge.baseServices[i]->unlinkToDeath(gDeathRecipient);
+        }
         gBridge.baseServices[i] = nullptr;
         gBridge.slots[i] = nullptr;
         gBridge.registered[i] = false;
@@ -416,8 +419,11 @@ int smd_hidl_attach_responses(int32_t slotIndex) {
     if (st != 0) return -2;
 
     std::lock_guard<std::mutex> lock(gBridge.mutex);
-    gBridge.registered[slotIndex] = true;
-    return 0;
+    if (gBridge.initialized && gBridge.slots[slotIndex] == bridge) {
+        gBridge.registered[slotIndex] = true;
+        return 0;
+    }
+    return -2;
 }
 
 __attribute__((visibility("default")))

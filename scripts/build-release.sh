@@ -79,9 +79,10 @@ EOF
 OUT_ZIP="$REPO_ROOT/build/servicemode-bridge.zip"
 if [ "${SM_SKIP_NATIVE_BUILD:-0}" = "1" ]; then
   echo "=== 4. Repack module zip using prebuilt native binaries ==="
-  ZIP_ITEMS=(module.prop customize.sh sepolicy.rule service.sh action.sh uninstall.sh allowed_certs.txt bin/servicemoded)
+  ZIP_ITEMS=(META-INF module.prop customize.sh sepolicy.rule service.sh action.sh uninstall.sh allowed_certs.txt bin/servicemoded)
   [ -f "$REPO_ROOT/module/lib64/libservicemode_hidl_shim.so" ] && ZIP_ITEMS+=(lib64/libservicemode_hidl_shim.so)
   [ -f "$REPO_ROOT/module/lib64/libservicemode_aidl_shim.so" ] && ZIP_ITEMS+=(lib64/libservicemode_aidl_shim.so)
+  chmod 0755 "$REPO_ROOT/module/META-INF/com/google/android/update-binary" 2>/dev/null || true
   rm -f "$OUT_ZIP"
   (cd "$REPO_ROOT/module" && zip -r "$OUT_ZIP" "${ZIP_ITEMS[@]}")
 else

@@ -749,7 +749,7 @@ int main(int argc, char** argv) {
     shimCtx.core = &sessionCore;
     shimCtx.radioGen = 1;
 
-    std::fprintf(stderr, "servicemoded: v0.1.4 listening on %s (certs=%s, hal=%s)\n",
+    std::fprintf(stderr, "servicemoded: v0.1.5 listening on %s (certs=%s, hal=%s)\n",
                  sockPath.c_str(),
                  auth.hasPinnedCerts() ? "pinned" : "none",
                  smd::halBackendName(submitter.backend()));

@@ -449,17 +449,24 @@ int smd_aidl_attach_responses(int32_t slotIndex) {
     binder_status_t st = (rsp != nullptr && ind != nullptr)
             ? sendSetResponseFunctions(bridge, rsp, ind)
             : STATUS_NO_MEMORY;
-    AIBinder_decStrong(bridge);
     if (rsp != nullptr) AIBinder_decStrong(rsp);
     if (ind != nullptr) AIBinder_decStrong(ind);
 
     fprintf(stderr, "aidl_shim: setResponseFunctions(slot=%d) st=%d\n", slotIndex, st);
-    if (st != STATUS_OK) return -2;
+    if (st != STATUS_OK) {
+        AIBinder_decStrong(bridge);
+        return -2;
+    }
 
+    int rc = -2;
     pthread_mutex_lock(&gState.mutex);
-    gState.registered[slotIndex] = true;
+    if (gState.initialized && gState.slots[slotIndex] == bridge) {
+        gState.registered[slotIndex] = true;
+        rc = 0;
+    }
     pthread_mutex_unlock(&gState.mutex);
-    return 0;
+    AIBinder_decStrong(bridge);
+    return rc;
 }
 
 __attribute__((visibility("default")))

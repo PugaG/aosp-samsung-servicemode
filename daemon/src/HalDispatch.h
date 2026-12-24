@@ -91,6 +91,9 @@ public:
             return false;
         }
         if (isShimLoaded() && activeBackend_ == backend_) return true;
+        if (isShimLoaded() && activeBackend_ != backend_) {
+            unloadShim();
+        }
         if (!allowWithSehradiomanager) {
             OwnerCheckResult owner = checkRadioOwnerConflict();
             if (owner.conflict) {

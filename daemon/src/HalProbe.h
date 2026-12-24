@@ -329,7 +329,7 @@ inline std::string buildProbeJson(bool certPinsConfigured,
     auto tf = [](bool b) { return b ? "true" : "false"; };
     std::string js;
     js.reserve(704);
-    js += "{\"protocolVersion\":1,\"milestone\":\"0.1.4\",\"daemonVersion\":\"0.1.4\",\"model\":\"";
+    js += "{\"protocolVersion\":1,\"milestone\":\"0.1.5\",\"daemonVersion\":\"0.1.5\",\"model\":\"";
     js += jsonEscape(model);
     js += "\",\"device\":\"";
     js += jsonEscape(device);

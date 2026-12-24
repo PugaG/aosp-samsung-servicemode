@@ -20,7 +20,7 @@ fi
 echo ""
 echo "=== Probe ==="
 if [ -x "$BIN" ]; then
-  LD_LIBRARY_PATH="/vendor/lib64:/system/lib64" "$BIN" --probe-once --cert-file "$MODDIR/allowed_certs.txt"
+  LD_LIBRARY_PATH="/system/lib64:/vendor/lib64" "$BIN" --probe-once --cert-file "$MODDIR/allowed_certs.txt"
 else
   echo "Binary missing or not executable: $BIN"
 fi

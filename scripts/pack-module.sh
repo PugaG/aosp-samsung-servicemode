@@ -117,7 +117,7 @@ SHIM_OUT="$REPO_ROOT/module/lib64/libservicemode_hidl_shim.so"
 SHIM_MANAGER10_GEN="$LOS_ROOT/out/soong/.intermediates/system/libhidl/transport/manager/1.0/android.hidl.manager@1.0_genc++_headers/gen"
 SHIM_BASE_GEN="$LOS_ROOT/out/soong/.intermediates/system/libhidl/transport/base/1.0/android.hidl.base@1.0_genc++_headers/gen"
 
-ZIP_ITEMS=(module.prop customize.sh sepolicy.rule service.sh action.sh uninstall.sh allowed_certs.txt bin/servicemoded)
+ZIP_ITEMS=(META-INF module.prop customize.sh sepolicy.rule service.sh action.sh uninstall.sh allowed_certs.txt bin/servicemoded)
 if [ -n "$PRODUCT_OUT" ] && [ -d "$SHIM_MANAGER10_GEN" ] && [ -d "$SHIM_BASE_GEN" ]; then
   echo "=== Building HIDL ISehBridge@2.0 shim (libservicemode_hidl_shim.so) ==="
   mkdir -p "$REPO_ROOT/module/lib64"
@@ -145,7 +145,7 @@ if [ -n "$PRODUCT_OUT" ] && [ -d "$SHIM_MANAGER10_GEN" ] && [ -d "$SHIM_BASE_GEN
 
   "$LLD" \
     -shared --gc-sections -z max-page-size=16384 -z relro -z now \
-    -rpath /vendor/lib64:/system/lib64 \
+    -rpath /system/lib64:/vendor/lib64 \
     -soname libservicemode_hidl_shim.so \
     "$BUILD_TMP/SehBridgeShim.o" \
     "$PRODUCT_OUT/system/lib64/libhidlbase.so" \
@@ -227,6 +227,7 @@ EOF
 fi
 
 echo "=== Packing Magisk/KernelSU/APatch module zip ==="
+chmod 0755 "$REPO_ROOT/module/META-INF/com/google/android/update-binary" 2>/dev/null || true
 rm -f "$OUT_ZIP"
 (cd "$REPO_ROOT/module" && zip -r "$OUT_ZIP" "${ZIP_ITEMS[@]}")
 ls -lh "$OUT_ZIP"

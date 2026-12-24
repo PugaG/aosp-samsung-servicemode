@@ -1,6 +1,6 @@
 # AOSP Samsung ServiceMode (APK + Magisk/KernelSU Module)
 
-**Current version:** `0.1.4` (`versionCode=5`)
+**Current version:** `0.1.5` (`versionCode=6`)
 
 ## Hard Constraints
 - Target: Rooted Samsung devices on official/unmodified LineageOS and AOSP Custom ROMs (Magisk, KernelSU, APatch).

@@ -182,6 +182,11 @@ inline std::vector<std::string> extractCertSha256s(const std::string& apkPath) {
                     tail[static_cast<size_t>(i + 1)] == 0x4b &&
                     tail[static_cast<size_t>(i + 2)] == 0x05 &&
                     tail[static_cast<size_t>(i + 3)] == 0x06) {
+                    uint16_t commentLen = static_cast<uint16_t>(tail[static_cast<size_t>(i + 20)]) |
+                            (static_cast<uint16_t>(tail[static_cast<size_t>(i + 21)]) << 8);
+                    if (commentLen != static_cast<uint64_t>(searchLen) - static_cast<uint64_t>(i) - 22u) {
+                        continue;
+                    }
                     cdOffset = readU32(tail.data() + static_cast<size_t>(i) + 16);
                     foundEocd = true;
                     break;

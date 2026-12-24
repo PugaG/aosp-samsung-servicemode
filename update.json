@@ -1,6 +1,6 @@
 {
-  "version": "v0.1.4",
-  "versionCode": 5,
+  "version": "v0.1.5",
+  "versionCode": 6,
   "zipUrl": "https://github.com/PugaG/aosp-samsung-servicemode/releases/latest/download/servicemode-bridge.zip",
   "changelog": "https://github.com/PugaG/aosp-samsung-servicemode/releases/latest"
 }

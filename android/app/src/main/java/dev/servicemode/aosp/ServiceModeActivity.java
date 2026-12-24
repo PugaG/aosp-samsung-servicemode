@@ -1022,9 +1022,9 @@ public final class ServiceModeActivity extends Activity {
     private void showDiagnosticsDialog() {
         String text;
         if (lastProbe == null) {
-            text = "ServiceMode v0.1.4\n\nNo probe data yet.";
+            text = "ServiceMode v0.1.5\n\nNo probe data yet.";
         } else {
-            text = "ServiceMode v0.1.4"
+            text = "ServiceMode v0.1.5"
                     + "\nActive Backend: " + lastProbe.backend
                     + "\nChipset: " + lastProbe.chipset
                     + "\nHAL: " + lastProbe.hal

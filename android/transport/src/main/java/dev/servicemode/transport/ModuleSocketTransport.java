@@ -63,7 +63,15 @@ public final class ModuleSocketTransport implements ServiceModeTransport {
             out.write(BridgeWireProtocol.encode(
                     BridgeWireProtocol.MSG_HELLO_REQ, BridgeWireProtocol.SLOT_NONE, null));
             out.flush();
-            BridgeWireProtocol.Frame rsp = BridgeWireProtocol.readFrame(in);
+            BridgeWireProtocol.Frame rsp;
+            while (true) {
+                rsp = BridgeWireProtocol.readFrame(in);
+                if (rsp.type == BridgeWireProtocol.MSG_IND_EVENT) {
+                    notifyIndication(rsp.slot & 0xFF, rsp.payload);
+                    continue;
+                }
+                break;
+            }
             if (rsp.type == BridgeWireProtocol.MSG_HELLO_RSP) {
                 String json = new String(rsp.payload, StandardCharsets.UTF_8);
                 String chipset = extractJsonString(json, "chipset", "unknown");

@@ -6,7 +6,7 @@ if [ "$ARCH" != "arm64" ]; then
 fi
 
 HAS_SAMSUNG=0
-for p in /vendor/lib64/libsec-ril*.so /vendor/lib64/libmtk-ril*.so /vendor/lib64/libril_sem.so /vendor/lib64/vendor.samsung.hardware.radio@2.0.so /vendor/etc/vintf/manifest.xml /vendor/etc/vintf/manifest/*.xml /odm/etc/vintf/manifest.xml /odm/etc/vintf/manifest/*.xml; do
+for p in /vendor/lib64/libsec-ril*.so /vendor/lib64/libmtk-ril*.so /vendor/lib64/libril_sem.so /vendor/lib64/vendor.samsung.hardware.radio@2.0.so /vendor/lib64/vendor.samsung.hardware.radio.bridge-V1-ndk.so /vendor/etc/vintf/manifest.xml /vendor/etc/vintf/manifest/*.xml /odm/etc/vintf/manifest.xml /odm/etc/vintf/manifest/*.xml; do
   if [ -e "$p" ]; then
     case "$p" in
       /vendor/etc/vintf/*.xml|/vendor/etc/vintf/manifest/*.xml|/odm/etc/vintf/*.xml|/odm/etc/vintf/manifest/*.xml)
@@ -34,5 +34,5 @@ fi
 set_perm "$MODPATH/service.sh" 0 0 0755
 [ -f "$MODPATH/action.sh" ] && set_perm "$MODPATH/action.sh" 0 0 0755
 [ -f "$MODPATH/uninstall.sh" ] && set_perm "$MODPATH/uninstall.sh" 0 0 0755
-ui_print "- Samsung ServiceMode Bridge installed (v0.1.4, HIDL ISehBridge@2.0 + AIDL ISehRadioBridge V1)"
+ui_print "- Samsung ServiceMode Bridge installed (v0.1.5, HIDL ISehBridge@2.0 + AIDL ISehRadioBridge V1)"
 ui_print "- Note: On A-only devices, OTAs remove root; this module stays in /data/adb/modules and resumes once root is restored."

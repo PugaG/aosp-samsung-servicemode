@@ -6,17 +6,21 @@
 # relaxing the global `device` type.
 type servicemode_bridge_socket file_type
 typeattribute servicemode_bridge_socket mlstrustedobject
+allow servicemode_bridge_socket tmpfs filesystem { associate }
 
 # Host local Unix socket under /dev/servicemode_bridge
 allow magisk device dir { add_name create getattr open read remove_name search setattr write }
+allow magisk device file { create getattr open read rename setattr unlink write }
 allow magisk device sock_file { create getattr relabelfrom setattr unlink }
 allow magisk servicemode_bridge_socket sock_file { create getattr relabelfrom relabelto setattr unlink }
 
 allow su device dir { add_name create getattr open read remove_name search setattr write }
+allow su device file { create getattr open read rename setattr unlink write }
 allow su device sock_file { create getattr relabelfrom setattr unlink }
 allow su servicemode_bridge_socket sock_file { create getattr relabelfrom relabelto setattr unlink }
 
 allow ksu device dir { add_name create getattr open read remove_name search setattr write }
+allow ksu device file { create getattr open read rename setattr unlink write }
 allow ksu device sock_file { create getattr relabelfrom setattr unlink }
 allow ksu servicemode_bridge_socket sock_file { create getattr relabelfrom relabelto setattr unlink }
 
