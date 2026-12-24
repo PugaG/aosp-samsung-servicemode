@@ -246,13 +246,12 @@ public final class ServiceModeMenuParser {
         }
         if (nonEmpty == 0 || firstRow == null) return true;
         int widBe = firstRow.wireId();
-        int widLe = firstRow.wireIdLe();
-        // Explicit confirmation frame (e.g. "Removed NR whitelist.") is never a key echo.
-        if (nonEmpty == 1 && (widBe == WIRE_ID_CONFIRMATION || widLe == WIRE_ID_CONFIRMATION)) {
+        // Explicit confirmation frame (big-endian 0x0100, e.g. "Removed NR whitelist.") is never a key echo.
+        if (nonEmpty == 1 && widBe == WIRE_ID_CONFIRMATION) {
             return false;
         }
-        // Full-sized key echo frame identified by wire_id == 9.
-        if (nonEmpty == 1 && (widBe == WIRE_ID_KEY_ECHO || widLe == WIRE_ID_KEY_ECHO)) {
+        // Full-sized key echo frame identified by big-endian wire_id == 0x0009.
+        if (nonEmpty == 1 && widBe == WIRE_ID_KEY_ECHO) {
             return true;
         }
         // Fallback: Samsung CP may echo ANY single-character key (including a previous key

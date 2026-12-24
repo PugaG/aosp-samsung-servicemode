@@ -146,7 +146,10 @@ public:
                            int32_t radioError,
                            const int8_t* data,
                            size_t length) {
-        if (type != RawResponseType::SOLICITED || serial <= 0) return false;
+        if ((type != RawResponseType::SOLICITED && type != RawResponseType::SOLICITED_ACK_EXP)
+                || serial <= 0) {
+            return false;
+        }
         std::lock_guard<std::mutex> lock(mutex_);
         if (generation == 0 || generation != activeGeneration_) return false;
         if (!pending_.active || pending_.completed) return false;
@@ -177,7 +180,10 @@ public:
                        int32_t radioError,
                        const std::vector<uint8_t>& data,
                        bool forceOversized = false) {
-        if (type != RawResponseType::SOLICITED || serial <= 0) return false;
+        if ((type != RawResponseType::SOLICITED && type != RawResponseType::SOLICITED_ACK_EXP)
+                || serial <= 0) {
+            return false;
+        }
         std::lock_guard<std::mutex> lock(mutex_);
         if (generation == 0 || generation != activeGeneration_) return false;
         if (!pending_.active || pending_.completed) return false;

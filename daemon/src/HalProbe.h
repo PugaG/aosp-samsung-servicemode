@@ -280,8 +280,9 @@ inline std::string buildProbeJson(bool certPinsConfigured,
             ? runCmdTrimmed("/system/bin/timeout 2 /system/bin/lshal -i 2>/dev/null | grep -i 'vendor.samsung.hardware.radio' || true", 8192)
             : std::string();
     bool hidlRadioLive = lshalOut.find("ISehRadio") != std::string::npos;
-    bool hidlBridgeLive = lshalOut.find("ISehBridge") != std::string::npos;
     bool hidlBridge21Live = lshalOut.find("radio.bridge@2.1::ISehBridge") != std::string::npos;
+    bool hidlBridgeLive = (lshalOut.find("radio.bridge@2.0::ISehBridge") != std::string::npos)
+            || hidlBridge21Live;
 
     // Single /proc pass for owner / competing daemon PIDs + SELinux contexts
     OwnerPids owners = scanOwnerPids();
@@ -314,12 +315,12 @@ inline std::string buildProbeJson(bool certPinsConfigured,
     bool aidlShimPresent = probeFileExists(
             "/data/adb/modules/samsung_servicemode_bridge/lib64/libservicemode_aidl_shim.so");
     bool liveSupported = (hidlShimPresent && (hasLshal ? hidlBridgeLive : hidlBridgeManifest))
-            || (aidlShimPresent && (aidlBridgeSlot1 || aidlBridgeSlot2));
+            || (aidlShimPresent && (aidlBridgeSlot1 || aidlBridgeSlot2 || vintf.aidlBridgeManifest));
 
     auto tf = [](bool b) { return b ? "true" : "false"; };
     std::string js;
     js.reserve(704);
-    js += "{\"protocolVersion\":1,\"milestone\":\"0.1.2\",\"daemonVersion\":\"0.1.2\",\"model\":\"";
+    js += "{\"protocolVersion\":1,\"milestone\":\"0.1.3\",\"daemonVersion\":\"0.1.3\",\"model\":\"";
     js += jsonEscape(model);
     js += "\",\"device\":\"";
     js += jsonEscape(device);

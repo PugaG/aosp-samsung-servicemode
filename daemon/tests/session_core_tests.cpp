@@ -141,6 +141,29 @@ int main() {
     assert(core.getState() == smd::SessionState::IDLE);
     std::printf("PASS: closeSessionLocal teardown\n");
 
-    std::printf("ALL 6 DAEMON SESSION CORE TESTS PASSED\n");
+    // 7. SOLICITED_ACK_EXP (2) is accepted as a solicited response; SOLICITED_ACK (1) is ignored
+    {
+        struct AckMockSub final : public smd::ISehRawSubmitter {
+            smd::OemRawTransport* t = nullptr;
+            smd::RawResponseType typeToSend = smd::RawResponseType::SOLICITED_ACK_EXP;
+            smd::RawSubmitStatus submitRaw(int32_t slotIndex, int32_t serial,
+                                           const std::vector<uint8_t>&) override {
+                if (t) {
+                    t->onRawResponse(1, slotIndex, smd::RawResponseType::SOLICITED_ACK,
+                                     serial, 0, {0x99}, false);
+                    t->onRawResponse(1, slotIndex, typeToSend, serial, 0, {0x0A, 0x0B}, false);
+                }
+                return smd::RawSubmitStatus::SUBMITTED;
+            }
+        } ackSub;
+        smd::OemRawTransport ackTransport(ackSub, enc, std::chrono::milliseconds(200), 1);
+        ackSub.t = &ackTransport;
+        auto resp = ackTransport.sendRawFrame(0, {0x01, 0x03, 0x00, 0x07, 0x04, '1', 0x00});
+        assert(resp.status == smd::TransportStatus::OK);
+        assert(resp.payload.size() == 2 && resp.payload[0] == 0x0A && resp.payload[1] == 0x0B);
+    }
+    std::printf("PASS: SOLICITED_ACK_EXP response matching\n");
+
+    std::printf("ALL 7 DAEMON SESSION CORE TESTS PASSED\n");
     return 0;
 }

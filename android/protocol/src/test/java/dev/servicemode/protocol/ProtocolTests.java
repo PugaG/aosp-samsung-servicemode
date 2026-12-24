@@ -262,6 +262,50 @@ public final class ProtocolTests {
         check(dec.decodeAuto(new byte[100 * 34]).status == DisplayDecoder.Status.NO_UPDATE,
                 "decodeAuto returns NO_UPDATE for all-blank 3400-byte frame");
 
+        // Exact 3500-byte Exynos frame (102 x 34 + 32 zero tail)
+        byte[] exynos3500 = new byte[3500];
+        byte[] row101 = "ROW 101".getBytes(StandardCharsets.US_ASCII);
+        System.arraycopy(row101, 0, exynos3500, 101 * 34 + 2, row101.length);
+        DisplayDecoder.Result res3500 = dec.decodeAuto(exynos3500);
+        check(res3500.status == DisplayDecoder.Status.DISPLAY
+                        && res3500.rows.size() == 102
+                        && "ROW 101".equals(res3500.rows.get(101).text),
+                "decodeAuto accepts 3500-byte Exynos frame (102x34 + 32 pad)");
+
+        // Exact 5160-byte WIDE frame (120 x 42 + 120 zero tail)
+        byte[] wide5160 = new byte[5160];
+        byte[] row119 = "WIDE 119".getBytes(StandardCharsets.US_ASCII);
+        System.arraycopy(row119, 0, wide5160, 119 * 42 + 2, row119.length);
+        DisplayDecoder.Result res5160 = dec.decodeAuto(wide5160);
+        check(res5160.status == DisplayDecoder.Status.DISPLAY
+                        && res5160.rows.size() == 120
+                        && "WIDE 119".equals(res5160.rows.get(119).text),
+                "decodeAuto accepts 5160-byte WIDE frame (120x42 + 120 pad)");
+
+        // Exynos line-9 1-line screen (09 00 = LE 9, BE 0x0900) must NOT be treated as echo
+        byte[] line9 = new byte[3400];
+        line9[0] = 0x09;
+        line9[1] = 0x00;
+        byte[] line9Txt = "LTE STATUS OK".getBytes(StandardCharsets.US_ASCII);
+        System.arraycopy(line9Txt, 0, line9, 2, line9Txt.length);
+        DisplayDecoder.Result line9Res = dec.decode(line9, DisplayDecoder.Format.STANDARD, DisplayDecoder.Kind.FULL);
+        check(!ServiceModeMenuParser.isEchoOrEmpty(line9Res, "3"),
+                "big-endian wireId check does not drop 09 00 line-9 screen as echo");
+
+        // All-blank 3500-byte and 5160-byte frames return NO_UPDATE; non-zero tail returns MALFORMED
+        check(dec.decodeAuto(new byte[3500]).status == DisplayDecoder.Status.NO_UPDATE,
+                "decodeAuto returns NO_UPDATE for all-blank 3500-byte frame");
+        check(dec.decodeAuto(new byte[5160]).status == DisplayDecoder.Status.NO_UPDATE,
+                "decodeAuto returns NO_UPDATE for all-blank 5160-byte frame");
+        byte[] dirty3500 = new byte[3500];
+        dirty3500[3499] = 1;
+        check(dec.decodeAuto(dirty3500).status == DisplayDecoder.Status.MALFORMED,
+                "decodeAuto rejects 3500-byte frame with non-zero tail");
+        byte[] dirty5160 = new byte[5160];
+        dirty5160[5159] = 1;
+        check(dec.decodeAuto(dirty5160).status == DisplayDecoder.Status.MALFORMED,
+                "decodeAuto rejects 5160-byte frame with non-zero tail");
+
         System.out.println("ALL " + passed + " PROTOCOL TESTS PASSED");
     }
 }

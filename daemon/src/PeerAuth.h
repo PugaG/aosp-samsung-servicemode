@@ -228,7 +228,7 @@ inline std::vector<std::string> extractCertSha256s(const std::string& apkPath) {
         size_t valLen = static_cast<size_t>(pairLen - 4);
         pos += static_cast<size_t>(pairLen);
 
-        if (id != 0x7109871au && id != 0xf05368c0u) continue;
+        if (id != 0x7109871au && id != 0xf05368c0u && id != 0x1b93ad61u) continue;
 
         size_t sp = 0;
         const uint8_t* signers = nullptr;
@@ -484,30 +484,58 @@ private:
             if (nl == std::string::npos) break;
             pos = nl + 1;
         }
-        return firstPkg;
+        if (!firstPkg.empty()) return firstPkg;
+        // Fallback for Android 9/10 where `cmd package list packages --uid` may not be supported.
+        uint32_t appId = static_cast<uint32_t>(uid) % 100000u;
+        FILE* fp = std::fopen("/data/system/packages.list", "r");
+        if (fp) {
+            char line[512];
+            while (std::fgets(line, sizeof(line), fp) != nullptr) {
+                char pkgBuf[256] = {};
+                unsigned long lineUid = 0;
+                if (std::sscanf(line, "%255s %lu", pkgBuf, &lineUid) == 2) {
+                    if (static_cast<uint32_t>(lineUid) == appId && expectedPkg == pkgBuf) {
+                        std::fclose(fp);
+                        return expectedPkg;
+                    }
+                }
+            }
+            std::fclose(fp);
+        }
+        return "";
     }
 
     static std::string resolveApkPath(uid_t uid, const std::string& pkg) {
-        uint32_t userId = static_cast<uint32_t>(uid) / 100000u;
-        std::string cmd = "/system/bin/timeout 3 /system/bin/cmd package path --user " + std::to_string(userId) +
-                " " + pkg + " 2>/dev/null";
-        std::string out = runCommand(cmd);
-        size_t pos = 0;
-        while (pos < out.size()) {
-            size_t nl = out.find('\n', pos);
-            size_t end = (nl == std::string::npos) ? out.size() : nl;
-            if (end - pos > 8 && out.compare(pos, 8, "package:") == 0) {
-                size_t pStart = pos + 8;
-                size_t pEnd = end;
-                while (pEnd > pStart && (out[pEnd - 1] == '\r' || out[pEnd - 1] == '\n')) --pEnd;
-                std::string path = out.substr(pStart, pEnd - pStart);
-                if (path.find("base.apk") != std::string::npos) return path;
-                if (!path.empty()) return path;
+        auto parsePath = [](const std::string& out) -> std::string {
+            std::string fallbackPath;
+            size_t pos = 0;
+            while (pos < out.size()) {
+                size_t nl = out.find('\n', pos);
+                size_t end = (nl == std::string::npos) ? out.size() : nl;
+                if (end - pos > 8 && out.compare(pos, 8, "package:") == 0) {
+                    size_t pStart = pos + 8;
+                    size_t pEnd = end;
+                    while (pEnd > pStart && (out[pEnd - 1] == '\r' || out[pEnd - 1] == '\n')) --pEnd;
+                    std::string path = out.substr(pStart, pEnd - pStart);
+                    if (path.find("base.apk") != std::string::npos) return path;
+                    if (fallbackPath.empty() && !path.empty()) fallbackPath = std::move(path);
+                }
+                if (nl == std::string::npos) break;
+                pos = nl + 1;
             }
-            if (nl == std::string::npos) break;
-            pos = nl + 1;
-        }
-        return "";
+            return fallbackPath;
+        };
+
+        uint32_t userId = static_cast<uint32_t>(uid) / 100000u;
+        std::string out = runCommand(
+                "/system/bin/timeout 3 /system/bin/cmd package path --user "
+                + std::to_string(userId) + " " + pkg + " 2>/dev/null");
+        std::string path = parsePath(out);
+        if (!path.empty()) return path;
+
+        // Fallback for Android 9/10 where `cmd package path` does not support `--user`.
+        out = runCommand("/system/bin/timeout 3 /system/bin/cmd package path " + pkg + " 2>/dev/null");
+        return parsePath(out);
     }
 
     static bool isTrustedApkLocationAndOwner(const std::string& path) {

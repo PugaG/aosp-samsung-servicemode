@@ -191,6 +191,19 @@ public final class DisplayDecoder {
         if (res.status == Status.DISPLAY) return res;
         if (res.status == Status.NO_UPDATE) sawNoUpdate = true;
 
+        // Exact 3500-byte Exynos frame (102 x 34 = 3468 + 32-byte zero pad)
+        if (payload.length == 3500 && isAllZero(payload, 3468, 3500)) {
+            Result r3500 = decodeRowsFixed(payload, Format.STANDARD.width, 102);
+            if (r3500.status == Status.DISPLAY) return r3500;
+            if (r3500.status == Status.NO_UPDATE) sawNoUpdate = true;
+        }
+        // Exact 5160-byte WIDE frame (120 x 42 = 5040 + 120-byte zero pad)
+        if (payload.length == 5160 && isAllZero(payload, 5040, 5160)) {
+            Result r5160 = decodeRowsFixed(payload, Format.WIDE.width, Format.WIDE.rows);
+            if (r5160.status == Status.DISPLAY) return r5160;
+            if (r5160.status == Status.NO_UPDATE) sawNoUpdate = true;
+        }
+
         // Check optional 1-byte SIPC ucNumLine prefix (1 + n * width)
         if (payload.length > 1) {
             int n = payload[0] & 0xFF;
@@ -282,6 +295,45 @@ public final class DisplayDecoder {
             else if (bad > 0) score -= 3 * bad;
         }
         return nonEmptyRows == 0 ? Integer.MIN_VALUE : (score * 100) / nonEmptyRows;
+    }
+
+    private static boolean isAllZero(byte[] payload, int from, int to) {
+        for (int i = from; i < to; i++) {
+            if (payload[i] != 0) return false;
+        }
+        return true;
+    }
+
+    private Result decodeRowsFixed(byte[] payload, int width, int count) {
+        List<Row> rows = new ArrayList<>(count);
+        boolean visible = false;
+        for (int i = 0; i < count; i++) {
+            int start = i * width;
+            int header0 = payload[start] & 0xFF;
+            int header1 = payload[start + 1] & 0xFF;
+            int end = start + 2;
+            while (end < start + width && payload[end] != 0) end++;
+            int len = end - (start + 2);
+            String value;
+            if (len == 0) {
+                value = "";
+            } else {
+                char[] chars = new char[len];
+                for (int j = 0; j < len; j++) {
+                    int b = payload[start + 2 + j] & 0xFF;
+                    if (b < 0x20 || b >= 0x7F) {
+                        chars[j] = '?';
+                        visible = true;
+                    } else {
+                        chars[j] = (char) b;
+                        if (b != 0x20) visible = true;
+                    }
+                }
+                value = new String(chars);
+            }
+            rows.add(new Row(i, header0, header1, value));
+        }
+        return visible ? new Result(Status.DISPLAY, rows, true) : result(Status.NO_UPDATE);
     }
 
     private Result result(Status status) { return new Result(status, Collections.emptyList(), true); }

@@ -1,6 +1,6 @@
 # AOSP Samsung ServiceMode (APK + Magisk/KernelSU Module)
 
-**Current version:** `0.1.2` (`versionCode=3`)
+**Current version:** `0.1.3` (`versionCode=4`)
 
 ## Hard Constraints
 - Target: Rooted Samsung devices on official/unmodified LineageOS and AOSP Custom ROMs (Magisk, KernelSU, APatch).
@@ -15,9 +15,9 @@
 
 ## Architecture Overview
 1. **`android/protocol` (Pure JVM)**
-   - Ports `SamsungOemFrameEncoder` (including `ParseKeyValueForModem()` normalization) and `DisplayDecoder` (strict `decode()` with zero-`CharsetDecoder` ASCII fast path + `decodeFlexible()` fallback for variable row counts / non-ASCII sanitization).
+   - Ports `SamsungOemFrameEncoder` (including `ParseKeyValueForModem()` normalization) and `DisplayDecoder` (strict `decode()` with zero-`CharsetDecoder` ASCII fast path + `decodeAuto()` / `decodeFlexible()` fallback for variable row counts, `3500`/`5160`-byte padded Exynos/WIDE frames, 1-byte SIPC `ucNumLine` prefix stripping, normalized stride scoring, and non-ASCII sanitization).
    - Provides `BridgeWireProtocol` for the local Unix socket framing and `ServiceModeMenuParser` for start-of-row bracket menu parsing, `Automatic[1]` band rows, `isAsciiInputScreen()` detection (excluding multi-item menu screens), and `isLiveStatusScreen()` auto-refresh heuristics.
-   - Standalone JVM unit tests in `ProtocolTests.java` (**59/59 passing**).
+   - Standalone JVM unit tests in `ProtocolTests.java` (**66/66 passing**).
 
 2. **`android/transport` (Android Library)**
    - Single `ServiceModeTransport` contract (`connect`, `probeCapabilities`, `openSession(slot)`, `sendCommand`, `endSession`).
@@ -28,15 +28,15 @@
    - Matches original Samsung ServiceMode layout: full-height high-contrast monospace `ListView` with direct row tap and long-press copy.
    - Top bar: `ServiceMode | LIVE | ⋮` (no bottom button bar; optional `Switch to SIM 2` / `SIM 1` and `"Open *#0011# Basic Info"` / `"Open Main Menu"` live inside Diagnostics).
    - Edge-to-edge ready: uses pure-SDK `WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()` on API 30+ (preserving `fitsSystemWindows` on API 28–29) and wraps the status card in a `ScrollView`.
-   - Top-right `⋮` overflow menu (exact order): **`END`**, **`Back`** (`0x5C` / `'\\'`), **`Key Input`** (`Please enter value` dialog with auto-focus keyboard, Enter-to-submit, `0x..` hex decoding, and a `"Submit with 'S'"` checkbox pre-checked from `isAsciiInputScreen(rows)`), **`Select`** (sends `raw.charAt(0)` directly), **`Help`**.
+   - Top-right `⋮` overflow menu (exact order): **`END`**, **`Back`** (`0x5C` / `'\\'`), **`Key Input`** (`Please enter value` dialog with auto-focus keyboard, Enter-to-submit, automatic `0x..` hex decoding, `"Submit with 'S'"` checkbox pre-checked from `isAsciiInputScreen(rows)`, and `"ASCII/Hex codes"` toggle for decimal codes), **`Select`** (sends `raw.charAt(0)` directly), **`Help`**.
    - System Back gesture/button routes to ServiceMode Back (`\`) while a session is open (native API 33+ `OnBackInvokedCallback` with `enableOnBackInvokedCallback="true"` on `<application>`).
    - Automatic refresh (no manual toggle), modeled on `ModemServiceMode.apk` `AnalisysString()` / `TmpFixFunc()`: `200 ms` fast poll after keypress/echo, `1500 ms` refresh on live status screens with `FLAG_KEEP_SCREEN_ON` (restored in `onResume()`), tap the `LIVE` badge to toggle `LIVE ↻` ↔ `PAUSED` (long-press for Diagnostics), and auto-close on `"End service mode"`.
    - Zero-module state: diagnostic card explaining whether the module/root is inactive or disabled after a recent ROM OTA.
 
 4. **`daemon/` (`servicemoded` — Standalone ARM64 C++20 Binary + `libservicemode_hidl_shim.so` + `libservicemode_aidl_shim.so`)**
    - **Peer Authentication (`SO_PEERCRED` + APK v2/v3 Cert Pin):**
-     - Resolves `(uid -> package)` via `/system/bin/timeout 3 /system/bin/cmd package list packages --user <userId> --uid <fullUid>` and APK path via `/system/bin/timeout 3 /system/bin/cmd package path --user <userId>` (verifying `/data/app/`, `/system/`, or `/product/` prefix and `uid 0`/`1000` ownership).
-     - Verifies the APK signing block (v2/v3) SHA-256 in-process against `/data/adb/modules/samsung_servicemode_bridge/allowed_certs.txt` (dynamically reloaded on mtime change; fails closed if deleted).
+     - Resolves `(uid -> package)` via `/system/bin/timeout 3 /system/bin/cmd package list packages --user <userId> --uid <fullUid>` (with `/data/system/packages.list` fallback on Android 9/10) and APK path via `/system/bin/timeout 3 /system/bin/cmd package path --user <userId>` (with no-`--user` fallback on Android 9/10, preferring `base.apk`, verifying `/data/app/`, `/system/`, or `/product/` prefix and `uid 0`/`1000` ownership).
+     - Verifies the APK signing block (v2/v3/v3.1) SHA-256 in-process against `/data/adb/modules/samsung_servicemode_bridge/allowed_certs.txt` (dynamically reloaded on `st_mtime`/`st_mtim.tv_nsec`/`st_size` change; fails closed if deleted).
      - Caches results by `(uid, /proc/<pid>/stat starttime)` and never caches when `starttime == "0"`.
      - Replace the debug keystore SHA-256 in `module/allowed_certs.txt` with your release keystore SHA-256 before public distribution.
    - **Runtime Device & HAL Probe (`HELLO_RSP`):**
@@ -51,6 +51,7 @@
      - **HIDL (`libservicemode_hidl_shim.so`):** uses `vendor.samsung.hardware.radio.bridge@2.0::ISehBridge` (`setResponseFunctions` / `sendRequestRaw` / `ISehBridgeResponse` / `ISehBridgeIndication`), coexisting cleanly with `vendor.sehradiomanager`.
      - **AIDL (`libservicemode_aidl_shim.so`):** pure `libbinder_ndk` C-ABI shim (zero `libc++.so`/`libhidlbase.so` dependency) for `vendor.samsung.hardware.radio.bridge.ISehRadioBridge` (V1, `@VintfStability`, `FLAG_ONEWAY | 0x10000000`, verified directly from `vendor.samsung.hardware.radio.bridge-V1-ndk.so`).
      - Implements proper two-level `hidl_vec<hidl_string>` serialization for `kTxInterfaceChain`, `linkToDeath`/`unlinkToDeath` on `baseServices[]`, one-time `ProcessState::initWithMmapSize()`, and idempotent `smd_hidl_attach_responses()`.
+     - Accepts both `SOLICITED` (0) and `SOLICITED_ACK_EXP` (2) in `OemRawTransport.h` (ignoring `SOLICITED_ACK` (1)).
      - Forwards unsolicited `ISehBridgeIndication::hookRaw` frames as `MSG_IND_EVENT` (`0x84`) using stream-safe non-blocking writes with a 500 ms `steady_clock` deadline (drops cleanly if `sent == 0`, aborts socket via `shutdown()` if a partial write cannot finish).
      - Per-packet frame logging is disabled by default and enabled via `--verbose` (which also exports `SMD_VERBOSE=1` to the shim).
    - **Socket & Lifecycle Hardening (`servicemoded.cpp`):**

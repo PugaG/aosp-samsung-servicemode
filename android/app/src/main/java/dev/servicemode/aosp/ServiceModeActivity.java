@@ -40,6 +40,7 @@ import dev.servicemode.transport.ServiceModeTransport;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -106,6 +107,8 @@ public final class ServiceModeActivity extends Activity {
     private volatile int activeModeType = SamsungOemFrameEncoder.VERIFIED_SERVICE_MODE_TYPE;
     private volatile int activeSubType = SamsungOemFrameEncoder.VERIFIED_SERVICE_MODE_SUB_TYPE;
     private volatile int probeSeq = 0;
+    private volatile byte[] lastDisplayedFrame = null;
+    private int executorOpenSlot = -1;  // Touched only on the single-threaded executor.
     private int selectedRowIndex = -1;
     private volatile boolean sessionOpen = false;
     private boolean autoRefreshEnabled = false;
@@ -140,15 +143,20 @@ public final class ServiceModeActivity extends Activity {
                         byte[] display = t.sendRaw(slot, SamsungOemFrameEncoder.encodeRefresh(modeType));
                         DisplayDecoder.Result res = decodeDisplay(display);
                         if (res != null && !ServiceModeMenuParser.isEchoOrEmpty(res, null)) {
+                            final byte[] finalDisplay = display;
                             final DecodedScreen screen = buildDecodedScreen(res);
                             runOnUiThread(() -> {
                                 if (sessionOpen && slot == activeSlot) {
+                                    lastDisplayedFrame = finalDisplay;
                                     applyDecodedScreen(screen);
                                 }
                             });
                         }
                     } catch (IOException e) {
                         final String msg = e.getMessage() == null ? "connection lost" : e.getMessage();
+                        if (isFatalSessionError(msg)) {
+                            executorOpenSlot = -1;
+                        }
                         runOnUiThread(() -> {
                             if (!sessionOpen || slot != activeSlot) return;
                             if (isFatalSessionError(msg)) {
@@ -182,9 +190,11 @@ public final class ServiceModeActivity extends Activity {
             if (slot != activeSlot || !sessionOpen || !isActivityResumed || refreshPaused) return;
             DisplayDecoder.Result res = decodeDisplay(payload);
             if (res != null && !ServiceModeMenuParser.isEchoOrEmpty(res, null)) {
+                final byte[] finalPayload = payload;
                 final DecodedScreen screen = buildDecodedScreen(res);
                 runOnUiThread(() -> {
                     if (sessionOpen && isActivityResumed && !refreshPaused && slot == activeSlot) {
+                        lastDisplayedFrame = finalPayload;
                         applyDecodedScreen(screen);
                     }
                 });
@@ -248,7 +258,38 @@ public final class ServiceModeActivity extends Activity {
         });
         tvInputHint.setOnClickListener(v -> showKeyInputDialog());
         tvStatusCard.setOnClickListener(v -> {
-            if (!sessionOpen && activeTransport != null && lastProbe != null
+            if (sessionOpen && rowItems.isEmpty() && activeTransport != null) {
+                final ServiceModeTransport t = activeTransport;
+                final int slot = activeSlot;
+                final int modeType = activeModeType;
+                executor.execute(() -> {
+                    try {
+                        byte[] display = t.sendRaw(slot, SamsungOemFrameEncoder.encodeRefresh(modeType));
+                        DisplayDecoder.Result res = decodeDisplay(display);
+                        if (res != null && !ServiceModeMenuParser.isEchoOrEmpty(res, null)) {
+                            final byte[] finalDisplay = display;
+                            final DecodedScreen screen = buildDecodedScreen(res);
+                            runOnUiThread(() -> {
+                                if (sessionOpen && slot == activeSlot && screen != null) {
+                                    lastDisplayedFrame = finalDisplay;
+                                    applyDecodedScreen(screen);
+                                }
+                            });
+                        }
+                    } catch (IOException e) {
+                        final String msg = e.getMessage() == null ? "connection lost" : e.getMessage();
+                        if (isFatalSessionError(msg)) {
+                            executorOpenSlot = -1;
+                        }
+                        runOnUiThread(() -> {
+                            if (!sessionOpen || slot != activeSlot) return;
+                            if (isFatalSessionError(msg)) {
+                                markSessionInterrupted(msg);
+                            }
+                        });
+                    }
+                });
+            } else if (!sessionOpen && activeTransport != null && lastProbe != null
                     && lastProbe.rawJson.contains("\"liveSupported\":true")) {
                 int target = (activeSlot == 1 && "exynos".equalsIgnoreCase(lastProbe.chipset))
                         ? 0 : activeSlot;
@@ -454,22 +495,22 @@ public final class ServiceModeActivity extends Activity {
         }
         ++probeSeq;  // Invalidate any in-flight startup probe callback.
         stopAutoRefresh();
-        final boolean wasOpen = sessionOpen;
-        final int oldSlot = activeSlot;
         sessionOpen = false;
         syncBackCallback();
         activeSlot = slot;
         activeModeType = modeType;
         activeSubType = subType;
         selectedRowIndex = -1;
+        lastDisplayedFrame = null;
         rowItems.clear();
         currentScreenIsAsciiInput = false;
         currentScreenIsLiveStatus = false;
         adapter.notifyDataSetChanged();
         tvBadge.setText("Switching...");
         executor.execute(() -> {
-            if (wasOpen && activeTransport != null) {
-                activeTransport.closeSession(oldSlot);
+            if (executorOpenSlot != -1 && activeTransport != null) {
+                activeTransport.closeSession(executorOpenSlot);
+                executorOpenSlot = -1;
             }
             if (activeTransport != null && lastProbe != null
                     && lastProbe.rawJson.contains("\"liveSupported\":true")) {
@@ -549,15 +590,40 @@ public final class ServiceModeActivity extends Activity {
         if (slot != activeSlot || modeType != activeModeType || subType != activeSubType) return;
         try {
             byte[] screen = transport.openSession(slot, modeType, subType);
+            executorOpenSlot = slot;
             if (slot != activeSlot || modeType != activeModeType || subType != activeSubType) {
                 transport.closeSession(slot);
+                executorOpenSlot = -1;
                 return;
             }
-            final DecodedScreen decoded = buildDecodedScreen(decodeDisplay(screen));
+            DisplayDecoder.Result openRes = decodeDisplay(screen);
+            for (int attempt = 0; attempt < 4
+                    && slot == activeSlot && modeType == activeModeType && subType == activeSubType
+                    && ServiceModeMenuParser.isEchoOrEmpty(openRes, null); attempt++) {
+                try {
+                    Thread.sleep(ServiceModeMenuParser.REFRESH_DELAY_FAST_MS);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+                if (slot != activeSlot || modeType != activeModeType || subType != activeSubType) {
+                    break;
+                }
+                screen = transport.sendRaw(slot, SamsungOemFrameEncoder.encodeRefresh(modeType));
+                openRes = decodeDisplay(screen);
+            }
+            if (slot != activeSlot || modeType != activeModeType || subType != activeSubType) {
+                transport.closeSession(slot);
+                executorOpenSlot = -1;
+                return;
+            }
+            final byte[] finalScreen = screen;
+            final DecodedScreen decoded = buildDecodedScreen(openRes);
             runOnUiThread(() -> {
                 if (slot != activeSlot || modeType != activeModeType || subType != activeSubType) return;
                 sessionOpen = true;
                 refreshPaused = false;
+                lastDisplayedFrame = finalScreen;
                 syncBackCallback();
                 updateLiveBadge();
                 if (isActivityResumed) {
@@ -566,6 +632,9 @@ public final class ServiceModeActivity extends Activity {
                 }
                 if (decoded != null) {
                     applyDecodedScreen(decoded);
+                } else {
+                    statusScroll.setVisibility(View.VISIBLE);
+                    tvStatusCard.setText("Waiting for modem screen...\n\nTap here to refresh.");
                 }
             });
         } catch (IOException e) {
@@ -592,10 +661,14 @@ public final class ServiceModeActivity extends Activity {
     }
 
     private void sendKeyInput(String raw) {
-        sendKeyInput(raw, false);
+        sendKeyInput(raw, false, false);
     }
 
     private void sendKeyInput(String raw, boolean appendSubmit) {
+        sendKeyInput(raw, appendSubmit, false);
+    }
+
+    private void sendKeyInput(String raw, boolean appendSubmit, boolean forceAsciiCodeMode) {
         final ServiceModeTransport t = activeTransport;
         if (t == null || !sessionOpen) {
             toast(t == null ? "Bridge inactive" : "No active session");
@@ -606,8 +679,8 @@ public final class ServiceModeActivity extends Activity {
         }
         final String parsed;
         try {
-            boolean isHexPrefixed = false;
-            if (raw != null) {
+            boolean isHexPrefixed = forceAsciiCodeMode;
+            if (!isHexPrefixed && raw != null) {
                 for (String tok : raw.trim().split("[\\s,;]+")) {
                     if (tok.startsWith("0x") || tok.startsWith("0X")) {
                         isHexPrefixed = true;
@@ -623,6 +696,7 @@ public final class ServiceModeActivity extends Activity {
         final String toSend = appendSubmit ? (parsed + "S") : parsed;
         final int slot = activeSlot;
         final int modeType = activeModeType;
+        final byte[] prevFrame = lastDisplayedFrame;
         keyInFlight = true;
         executor.execute(() -> {
             try {
@@ -644,20 +718,30 @@ public final class ServiceModeActivity extends Activity {
                 // Poll CACHED_SCREEN (200ms initial delay matching ModemServiceMode AnalisysString()).
                 byte[] display = last;
                 DisplayDecoder.Result res = decodeDisplay(display);
-                for (int attempt = 0; attempt < 4 && sessionOpen && ServiceModeMenuParser.isEchoOrEmpty(res, parsed); attempt++) {
+                boolean staleSameScreen = prevFrame != null && display != null
+                        && Arrays.equals(prevFrame, display);
+                for (int attempt = 0; attempt < 4 && sessionOpen
+                        && (ServiceModeMenuParser.isEchoOrEmpty(res, parsed)
+                            || ServiceModeMenuParser.isEchoOrEmpty(res, toSend)
+                            || (attempt == 0 && staleSameScreen)); attempt++) {
                     try {
                         Thread.sleep(ServiceModeMenuParser.REFRESH_DELAY_FAST_MS);
                     } catch (InterruptedException ie) {
                         Thread.currentThread().interrupt();
                         break;
                     }
+                    if (!sessionOpen || slot != activeSlot) break;
                     display = t.sendRaw(slot, SamsungOemFrameEncoder.encodeRefresh(modeType));
                     res = decodeDisplay(display);
                 }
-                if (res != null && !ServiceModeMenuParser.isEchoOrEmpty(res, parsed)) {
+                if (res != null
+                        && !ServiceModeMenuParser.isEchoOrEmpty(res, parsed)
+                        && !ServiceModeMenuParser.isEchoOrEmpty(res, toSend)) {
+                    final byte[] finalDisplay = display;
                     final DecodedScreen screen = buildDecodedScreen(res);
                     runOnUiThread(() -> {
                         if (sessionOpen && slot == activeSlot && screen != null) {
+                            lastDisplayedFrame = finalDisplay;
                             applyDecodedScreen(screen);
                         }
                     });
@@ -665,6 +749,9 @@ public final class ServiceModeActivity extends Activity {
             } catch (IOException e) {
                 final String msg = e.getMessage() == null ? "connection lost" : e.getMessage();
                 final boolean fatalSession = isFatalSessionError(msg);
+                if (fatalSession) {
+                    executorOpenSlot = -1;
+                }
                 runOnUiThread(() -> {
                     if (!sessionOpen || slot != activeSlot) return;
                     if (fatalSession) {
@@ -698,6 +785,7 @@ public final class ServiceModeActivity extends Activity {
         stopAutoRefresh();
         sessionOpen = false;
         refreshPaused = false;
+        lastDisplayedFrame = null;
         syncBackCallback();
         selectedRowIndex = -1;
         rowItems.clear();
@@ -841,6 +929,7 @@ public final class ServiceModeActivity extends Activity {
         }
         sessionOpen = false;
         refreshPaused = false;
+        lastDisplayedFrame = null;
         syncBackCallback();
         final int slot = activeSlot;
         executor.execute(() -> {
@@ -849,6 +938,7 @@ public final class ServiceModeActivity extends Activity {
             } else {
                 t.closeSessionLocal(slot);
             }
+            executorOpenSlot = -1;
             runOnUiThread(() -> {
                 selectedRowIndex = -1;
                 rowItems.clear();
@@ -880,12 +970,17 @@ public final class ServiceModeActivity extends Activity {
         cbSubmit.setChecked(currentScreenIsAsciiInput);
         container.addView(cbSubmit);
 
+        CheckBox cbCodes = new CheckBox(this);
+        cbCodes.setText("ASCII/Hex codes");
+        cbCodes.setChecked(false);
+        container.addView(cbCodes);
+
         AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Key input")
                 .setMessage("Please enter value")
                 .setView(container)
                 .setPositiveButton("OK", (d, w) -> {
-                    sendKeyInput(input.getText().toString(), cbSubmit.isChecked());
+                    sendKeyInput(input.getText().toString(), cbSubmit.isChecked(), cbCodes.isChecked());
                 })
                 .setNegativeButton("CANCEL", null)
                 .create();
@@ -927,9 +1022,9 @@ public final class ServiceModeActivity extends Activity {
     private void showDiagnosticsDialog() {
         String text;
         if (lastProbe == null) {
-            text = "ServiceMode v0.1.2\n\nNo probe data yet.";
+            text = "ServiceMode v0.1.3\n\nNo probe data yet.";
         } else {
-            text = "ServiceMode v0.1.2"
+            text = "ServiceMode v0.1.3"
                     + "\nActive Backend: " + lastProbe.backend
                     + "\nChipset: " + lastProbe.chipset
                     + "\nHAL: " + lastProbe.hal

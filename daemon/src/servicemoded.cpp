@@ -228,7 +228,8 @@ smd::HalBackend detectPreferredBackend() {
     if (hasLshal) {
         lshalOut = smd::runCmdTrimmed(
                 "/system/bin/timeout 2 /system/bin/lshal -i 2>/dev/null | grep -i 'vendor.samsung.hardware.radio' || true", 8192);
-        if (lshalOut.find("ISehBridge") != std::string::npos) {
+        if (lshalOut.find("radio.bridge@2.0::ISehBridge") != std::string::npos ||
+            lshalOut.find("radio.bridge@2.1::ISehBridge") != std::string::npos) {
             return smd::HalBackend::HIDL_SEH_RADIO_2X;
         }
     }
@@ -293,7 +294,8 @@ struct ShimCallbackCtx {
 };
 
 void logFrameHeader(const char* tag, uint8_t slot, const std::vector<uint8_t>& payload) {
-    if (gVerbose && (payload.size() == 3400 || payload.size() == 5040)) {
+    if (gVerbose && (payload.size() == 3400 || payload.size() == 3500
+                     || payload.size() == 5040 || payload.size() == 5160)) {
         std::fprintf(stderr, "servicemoded: %s slot=%u len=%zu hdr0=0x%02x hdr1=0x%02x\n",
                      tag, slot, payload.size(), payload[0], payload[1]);
     }
@@ -747,7 +749,7 @@ int main(int argc, char** argv) {
     shimCtx.core = &sessionCore;
     shimCtx.radioGen = 1;
 
-    std::fprintf(stderr, "servicemoded: v0.1.2 listening on %s (certs=%s, hal=%s)\n",
+    std::fprintf(stderr, "servicemoded: v0.1.3 listening on %s (certs=%s, hal=%s)\n",
                  sockPath.c_str(),
                  auth.hasPinnedCerts() ? "pinned" : "none",
                  smd::halBackendName(submitter.backend()));
