@@ -1,4 +1,8 @@
-# AOSP Samsung ServiceMode
+<p align="center">
+  <img src="docs/app-icon.svg" width="96" height="96" alt="AOSP Samsung ServiceMode icon" />
+</p>
+
+<h1 align="center">AOSP Samsung ServiceMode</h1>
 
 Samsung ServiceMode client and companion Magisk / KernelSU / APatch module for rooted Samsung devices running AOSP-based custom ROMs.
 
@@ -7,9 +11,21 @@ Samsung ServiceMode client and companion Magisk / KernelSU / APatch module for r
 - **APK (`dev.servicemode.aosp`):** pure Android SDK 35 Java 17 build — zero Jetpack Compose, zero `INTERNET` permission, zero root requests from the app.
 - **Bridge module (`samsung_servicemode_bridge`):** flashable zip (`arm64-v8a` only) containing `servicemoded`, `libservicemode_hidl_shim.so` (HIDL `ISehBridge@2.0`), and `libservicemode_aidl_shim.so` (pure `libbinder_ndk.so` AIDL `ISehRadioBridge` V1). Runs under **SELinux Enforcing** and does not modify `/system` or `/vendor`.
 
+<p align="center">
+  <img src="docs/screenshot-light.png" width="260" alt="AOSP Samsung ServiceMode light mode" />
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <img src="docs/screenshot-dark.png" width="260" alt="AOSP Samsung ServiceMode dark mode" />
+</p>
+
+## Why Module + APK?
+On AOSP-based ROMs, unprivileged apps are blocked by Android permissions and SELinux from accessing Samsung's vendor radio HALs (`ISehBridge@2.0` / `ISehRadioBridge`) directly. Splitting the project into a small root bridge module and a regular APK keeps root strictly out of the UI:
+- The module hosts `servicemoded`, loads the matching HIDL or AIDL shim, and applies minimal `sepolicy.rule` permissions under **SELinux Enforcing** without touching `/system` or `/vendor`.
+- The APK talks only over a local Unix socket (`/dev/servicemode_bridge/sock`), requests zero root or `INTERNET` permissions, and is authenticated by `servicemoded` via `SO_PEERCRED` plus its pinned SHA-256 signing certificate.
+- Everything stays in `/data/adb/modules/samsung_servicemode_bridge/`, so it survives ROM OTAs once root is restored.
+
 ## Installation
 1. Download `servicemode.apk` and `servicemode-bridge.zip` from the same [GitHub Release](../../releases).
-2. Flash `servicemode-bridge.zip` in **Magisk**, **KernelSU**, or **APatch** and reboot.
+2. Flash `servicemode-bridge.zip` in **Magisk**, **KernelSU**, or **APatch** and **reboot your device** (required so the module starts `servicemoded` and loads SELinux rules).
 3. Install `servicemode.apk`.
 4. Open **ServiceMode**.
 
