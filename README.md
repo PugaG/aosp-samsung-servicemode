@@ -8,7 +8,7 @@ Samsung ServiceMode client and companion Magisk / KernelSU / APatch module for r
 
 > **Testing status:** Currently only tested on the **Samsung Galaxy A52s 5G (`SM-A528B`, `a52sxq`)** running **LineageOS**. Other devices and ROMs are untested — please open an issue with your Diagnostics output (and `dmesg | grep avc` if applicable) when testing new hardware.
 
-- **APK (`dev.servicemode.aosp`):** pure Android SDK 35 Java 17 build — zero Jetpack Compose, zero `INTERNET` permission, zero root requests from the app.
+- **APK (`dev.servicemode.aosp`):** pure Android SDK 35 Java 17 build (Android 11+ / API 30+) — zero Jetpack Compose, zero `INTERNET` permission, zero root requests from the app.
 - **Bridge module (`samsung_servicemode_bridge`):** flashable zip (`arm64-v8a` only) containing `servicemoded`, `libservicemode_hidl_shim.so` (HIDL `ISehBridge@2.0`), and `libservicemode_aidl_shim.so` (pure `libbinder_ndk.so` AIDL `ISehRadioBridge` V1). Runs under **SELinux Enforcing** and does not modify `/system` or `/vendor`.
 
 <p align="center">
