@@ -1,6 +1,6 @@
 # AOSP Samsung ServiceMode (APK + Magisk/KernelSU Module)
 
-**Current version:** `0.1.5` (`versionCode=6`)
+**Current version:** `0.2.0` (`versionCode=8`)
 
 ## Hard Constraints
 - Target: Rooted Samsung devices on official/unmodified LineageOS and AOSP Custom ROMs (Magisk, KernelSU, APatch).
@@ -17,7 +17,7 @@
 1. **`android/protocol` (Pure JVM)**
    - Ports `SamsungOemFrameEncoder` (including `ParseKeyValueForModem()` normalization) and `DisplayDecoder` (strict `decode()` with zero-`CharsetDecoder` ASCII fast path + `decodeAuto()` / `decodeFlexible()` fallback for variable row counts, `3500`/`5160`-byte padded Exynos/WIDE frames, 1-byte SIPC `ucNumLine` prefix stripping, normalized stride scoring, and non-ASCII sanitization).
    - Provides `BridgeWireProtocol` for the local Unix socket framing and `ServiceModeMenuParser` for start-of-row bracket menu parsing, `Automatic[1]` band rows, `isAsciiInputScreen()` detection (excluding multi-item menu screens), and `isLiveStatusScreen()` auto-refresh heuristics.
-   - Standalone JVM unit tests in `ProtocolTests.java` (**69/69 passing**).
+   - Standalone JVM unit tests in `ProtocolTests.java` (**71/71 passing**).
 
 2. **`android/transport` (Android Library)**
    - Single `ServiceModeTransport` contract (`connect`, `probeCapabilities`, `openSession(slot)`, `sendCommand`, `endSession`).
@@ -27,15 +27,15 @@
 3. **`android/app` (Single-Activity UI)**
    - Matches original Samsung ServiceMode layout: full-height high-contrast monospace `ListView` with direct row tap and long-press copy.
    - Top bar: `ServiceMode | LIVE | ⋮` (no bottom button bar; optional `Switch to SIM 2` / `SIM 1` and `"Open *#0011# Basic Info"` / `"Open Main Menu"` live inside Diagnostics).
-   - Edge-to-edge ready: uses pure-SDK `WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()` on API 30+ (preserving `fitsSystemWindows` on API 28–29) and wraps the status card in a `ScrollView`.
+   - Edge-to-edge ready: uses pure-SDK `WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()` (API 30+, matching `minSdkVersion="30"`) and wraps the status card in a `ScrollView`.
    - Top-right `⋮` overflow menu (exact order): **`END`**, **`Back`** (`0x5C` / `'\\'`), **`Key Input`** (`Please enter value` dialog with auto-focus keyboard, Enter-to-submit, automatic `0x..` hex decoding, `"Submit with 'S'"` checkbox pre-checked from `isAsciiInputScreen(rows)`, and `"ASCII/Hex codes"` toggle for decimal codes), **`Select`** (sends `raw.charAt(0)` directly), **`Help`**.
-   - System Back gesture/button routes to ServiceMode Back (`\`) while a session is open (native API 33+ `OnBackInvokedCallback` with `enableOnBackInvokedCallback="true"` on `<application>`).
+   - System Back gesture/button backgrounds the app on the root screen (Main Menu / `*#0011#` Basic Info), reopens cleanly at depth 1 (avoiding unanswered Back in menus like `DEBUG SCREEN`), and sends ServiceMode Back (`\`) on deeper menus (native API 33+ `OnBackInvokedCallback` with `enableOnBackInvokedCallback="true"` on `<application>`).
    - Automatic refresh (no manual toggle), modeled on `ModemServiceMode.apk` `AnalisysString()` / `TmpFixFunc()`: `200 ms` fast poll after keypress/echo, `1500 ms` refresh on live status screens with `FLAG_KEEP_SCREEN_ON` (restored in `onResume()`), tap the `LIVE` badge to toggle `LIVE ↻` ↔ `PAUSED` (long-press for Diagnostics), and auto-close on `"End service mode"`.
    - Zero-module state: diagnostic card explaining whether the module/root is inactive or disabled after a recent ROM OTA.
 
 4. **`daemon/` (`servicemoded` — Standalone ARM64 C++20 Binary + `libservicemode_hidl_shim.so` + `libservicemode_aidl_shim.so`)**
    - **Peer Authentication (`SO_PEERCRED` + APK v2/v3 Cert Pin):**
-     - Resolves `(uid -> package)` via `/system/bin/timeout 3 /system/bin/cmd package list packages --user <userId> --uid <fullUid>` (with `/data/system/packages.list` fallback on Android 9/10) and APK path via `/system/bin/timeout 3 /system/bin/cmd package path --user <userId>` (with no-`--user` fallback on Android 9/10, preferring `base.apk`, verifying `/data/app/`, `/system/`, or `/product/` prefix and `uid 0`/`1000` ownership).
+     - Resolves `(uid -> package)` via `/system/bin/timeout 3 /system/bin/cmd package list packages --user <userId> --uid <fullUid>` and APK path via `/system/bin/timeout 3 /system/bin/cmd package path --user <userId>` (preferring `base.apk`, verifying `/data/app/`, `/system/`, or `/product/` prefix and `uid 0`/`1000` ownership).
      - Verifies the APK signing block (v2/v3/v3.1) SHA-256 in-process against `/data/adb/modules/samsung_servicemode_bridge/allowed_certs.txt` (dynamically reloaded on `st_mtime`/`st_mtim.tv_nsec`/`st_size` change; fails closed if deleted).
      - Caches results by `(uid, /proc/<pid>/stat starttime)` and never caches when `starttime == "0"`.
      - Replace the debug keystore SHA-256 in `module/allowed_certs.txt` with your release keystore SHA-256 before public distribution.
@@ -86,6 +86,6 @@ Error codes:
 
 ## Tests & Builds
 - `scripts/build-app.sh` — compiles pure-JVM `ProtocolTests.java` and builds `build/servicemode-debug.apk`.
-- `daemon/tests/session_core_tests.cpp` — C++ unit tests for `EngineeringSessionCore` latch and lifecycle invariants.
+- `daemon/tests/session_core_tests.cpp` — C++ unit tests for `EngineeringSessionCore` latch and lifecycle invariants (**10/10 passing**).
 - `scripts/pack-module.sh` — builds `servicemoded`, `libservicemode_hidl_shim.so` (gated on `SHIM_MANAGER10_GEN` and `SHIM_BASE_GEN`), and `libservicemode_aidl_shim.so` (pure `libbinder_ndk.so` C-ABI shim) and packages `build/servicemode-bridge.zip`.
 - `scripts/build-release.sh` — builds the unsigned aligned APK, signs a V2+V3 release APK via `apksigner.jar`, pins its SHA-256 cert digest into `module/allowed_certs.txt`, and repacks `build/servicemode-bridge.zip`.

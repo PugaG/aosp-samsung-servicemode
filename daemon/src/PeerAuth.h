@@ -155,10 +155,11 @@ inline bool preadAll(int fd, uint8_t* buf, size_t len, uint64_t offset) {
 // and v3 (0xf05368c0) blocks inside `APK Sig Block 42`.
 inline std::vector<std::string> extractCertSha256s(const std::string& apkPath) {
     std::vector<std::string> certs;
-    int fd = ::open(apkPath.c_str(), O_RDONLY | O_CLOEXEC);
+    int fd = ::open(apkPath.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
     if (fd < 0) return certs;
     struct stat st {};
-    if (::fstat(fd, &st) != 0 || st.st_size < 22) {
+    if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < 22 ||
+        (st.st_uid != 0 && st.st_uid != 1000)) {
         ::close(fd);
         return certs;
     }
@@ -550,7 +551,7 @@ private:
                 || path.rfind("/system_ext/", 0) == 0;
         if (!validPrefix || path.find("..") != std::string::npos) return false;
         struct stat st {};
-        if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return false;
+        if (::lstat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return false;
         return st.st_uid == 0 || st.st_uid == 1000;
     }
 

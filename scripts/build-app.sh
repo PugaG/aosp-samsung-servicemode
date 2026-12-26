@@ -61,13 +61,13 @@ javac -source 17 -target 17 -cp "$ANDROID_JAR:$BUILD/proto-classes" -d "$BUILD/a
 echo "=== 4. DEX with d8 ==="
 jar cf "$BUILD/all-classes.jar" -C "$BUILD/proto-classes" . -C "$BUILD/app-classes" .
 if [ "$USE_LINUX_BT" -eq 1 ]; then
-  "$BT/d8" --min-api 28 --lib "$ANDROID_JAR" --output "$BUILD/dex" "$BUILD/all-classes.jar"
+  "$BT/d8" --min-api 30 --lib "$ANDROID_JAR" --output "$BUILD/dex" "$BUILD/all-classes.jar"
 else
   WIN_BUILD="$(wslpath -w "$BUILD")"
   WIN_ANDROID_JAR="$(wslpath -w "$ANDROID_JAR")"
   WIN_DEX_DIR="$(wslpath -w "$BUILD/dex")"
   WIN_ALL_JAR="$(wslpath -w "$BUILD/all-classes.jar")"
-  cmd.exe /c "$(wslpath -w "$BT/d8.bat")" --min-api 28 --lib "$WIN_ANDROID_JAR" --output "$WIN_DEX_DIR" "$WIN_ALL_JAR"
+  cmd.exe /c "$(wslpath -w "$BT/d8.bat")" --min-api 30 --lib "$WIN_ANDROID_JAR" --output "$WIN_DEX_DIR" "$WIN_ALL_JAR"
 fi
 
 echo "=== 5. Package, zipalign, and sign debug APK ==="

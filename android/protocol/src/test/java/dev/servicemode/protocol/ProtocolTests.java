@@ -84,8 +84,12 @@ public final class ProtocolTests {
                 "isAsciiInputScreen detects AP/NET1");
         check("0000".equals(ServiceModeMenuParser.parseKeyInput("0000", false)),
                 "parseKeyInput literal");
-        check("AQ".equals(ServiceModeMenuParser.parseKeyInput("0x41 81", true)),
-                "parseKeyInput hex + decimal ASCII");
+        check("AQ".equals(ServiceModeMenuParser.parseKeyInput("65 81", true)),
+                "parseKeyInput decimal ASCII");
+        check("ATT".equals(ServiceModeMenuParser.parseKeyInput("0x41 54 54", true)),
+                "parseKeyInput single-base hex 0x41 54 54 -> ATT");
+        check("ATT".equals(ServiceModeMenuParser.parseKeyInput("0x41 0x54 0x54", true)),
+                "parseKeyInput hex with prefixes 0x41 0x54 0x54 -> ATT");
         boolean badAscii = false;
         try { ServiceModeMenuParser.parseKeyInput("41", true); } catch (IllegalArgumentException ok) { badAscii = true; }
         check(badAscii, "parseKeyInput rejects disallowed ASCII code");

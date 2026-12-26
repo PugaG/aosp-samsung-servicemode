@@ -164,6 +164,119 @@ int main() {
     }
     std::printf("PASS: SOLICITED_ACK_EXP response matching\n");
 
-    std::printf("ALL 7 DAEMON SESSION CORE TESTS PASSED\n");
+    // 8. Non-local failure and timeout send a fire-and-forget EXIT without waiting for reply
+    {
+        struct ExitMockSub final : public smd::ISehRawSubmitter {
+            smd::OemRawTransport* t = nullptr;
+            int32_t nextRadioError = 0;
+            bool dropReply = false;
+            int exitCalls = 0;
+            smd::RawSubmitStatus submitRaw(int32_t slotIndex, int32_t serial,
+                                           const std::vector<uint8_t>& frame) override {
+                if (frame.size() >= 2 && frame[0] == 0x01 && frame[1] == 0x02) {
+                    ++exitCalls;
+                    return smd::RawSubmitStatus::SUBMITTED;  // Intentionally no reply!
+                }
+                if (!dropReply && t) {
+                    t->onRawResponse(1, slotIndex, smd::RawResponseType::SOLICITED,
+                                     serial, nextRadioError, {0x01, 0x02}, false);
+                }
+                return smd::RawSubmitStatus::SUBMITTED;
+            }
+        } exitSub;
+        smd::OemRawTransport exitTransport(exitSub, enc, std::chrono::milliseconds(50), 1);
+        exitSub.t = &exitTransport;
+        MockDeathRegistry exitDeath;
+        smd::EngineeringSessionCore exitCore(2, exitTransport, exitDeath);
+
+        // 8a. Rejected request (radioError != 0)
+        assert(exitCore.acknowledgeColdStart(10) == smd::SessionStatus::OK);
+        auto o1 = exitCore.openSession(10, 0, 0x04, 0x01);
+        assert(o1.status == smd::SessionStatus::OK);
+        exitSub.nextRadioError = 6;  // REQUEST_NOT_SUPPORTED
+        auto f1 = exitCore.sendRawFrame(10, o1.sessionGen, {0x01, 0x03, 0x00, 0x07, 0x04, '1', 0x00});
+        assert(f1.status == smd::SessionStatus::ERR_TRANSPORT_FAILED);
+        assert(f1.transportCode == 6);
+        assert(exitCore.getState() == smd::SessionState::UNVERIFIED_BLOCKED);
+        assert(exitSub.exitCalls == 1);
+
+        // 8b. Timeout (no reply)
+        assert(exitCore.acknowledgeUnverifiedBlock(10) == smd::SessionStatus::OK);
+        exitSub.nextRadioError = 0;
+        auto o2 = exitCore.openSession(10, 0, 0x04, 0x01);
+        assert(o2.status == smd::SessionStatus::OK);
+        exitSub.dropReply = true;
+        auto f2 = exitCore.sendRawFrame(10, o2.sessionGen, {0x01, 0x03, 0x00, 0x07, 0x04, '1', 0x00});
+        assert(f2.status == smd::SessionStatus::ERR_TRANSPORT_TIMEOUT);
+        assert(exitCore.getState() == smd::SessionState::UNVERIFIED_BLOCKED);
+        assert(exitSub.exitCalls == 2);
+    }
+    std::printf("PASS: Best-effort fire-and-forget EXIT on failure and timeout\n");
+
+    // 9. Explicit RIL rejection on a read-only refresh keeps session ACTIVE (for retry)
+    {
+        struct RefreshRejectSub final : public smd::ISehRawSubmitter {
+            smd::OemRawTransport* t = nullptr;
+            int32_t nextRadioError = 0;
+            int exitCalls = 0;
+            smd::RawSubmitStatus submitRaw(int32_t slotIndex, int32_t serial,
+                                           const std::vector<uint8_t>& frame) override {
+                if (frame.size() >= 2 && frame[0] == 0x01 && frame[1] == 0x02) {
+                    ++exitCalls;
+                    return smd::RawSubmitStatus::SUBMITTED;
+                }
+                if (t) {
+                    t->onRawResponse(1, slotIndex, smd::RawResponseType::SOLICITED,
+                                     serial, nextRadioError, {0x01, 0x02}, false);
+                }
+                return smd::RawSubmitStatus::SUBMITTED;
+            }
+        } rSub;
+        smd::OemRawTransport rTransport(rSub, enc, std::chrono::milliseconds(50), 1);
+        rSub.t = &rTransport;
+        MockDeathRegistry rDeath;
+        smd::EngineeringSessionCore rCore(2, rTransport, rDeath);
+        assert(rCore.acknowledgeColdStart(20) == smd::SessionStatus::OK);
+        auto ro = rCore.openSession(20, 0, 0x04, 0x01);
+        assert(ro.status == smd::SessionStatus::OK);
+        rSub.nextRadioError = 6;
+        auto rr = rCore.sendRawFrame(20, ro.sessionGen,
+                                     {0x01, 0x03, 0x00, 0x07, 0x04, 0x00, 0x01});
+        assert(rr.status == smd::SessionStatus::ERR_REFRESH_REJECTED);
+        assert(rr.transportCode == 6);
+        assert(rCore.getState() == smd::SessionState::ACTIVE);
+        assert(rSub.exitCalls == 0);
+        // Subsequent refresh can succeed on retry!
+        rSub.nextRadioError = 0;
+        auto rr2 = rCore.sendRawFrame(20, ro.sessionGen,
+                                      {0x01, 0x03, 0x00, 0x07, 0x04, 0x00, 0x01});
+        assert(rr2.status == smd::SessionStatus::OK);
+    }
+    std::printf("PASS: Rejected refresh keeps session ACTIVE for retry\n");
+
+    // 10. Slow OPEN_SESSION timeout sends a fire-and-forget EXIT without waiting
+    {
+        struct SlowOpenSub final : public smd::ISehRawSubmitter {
+            int exitCalls = 0;
+            smd::RawSubmitStatus submitRaw(int32_t, int32_t,
+                                           const std::vector<uint8_t>& frame) override {
+                if (frame.size() >= 2 && frame[0] == 0x01 && frame[1] == 0x02) {
+                    ++exitCalls;
+                }
+                return smd::RawSubmitStatus::SUBMITTED;  // Never reply
+            }
+        } sSub;
+        smd::OemRawTransport sTransport(sSub, enc, std::chrono::milliseconds(50), 1);
+        MockDeathRegistry sDeath;
+        smd::EngineeringSessionCore sCore(2, sTransport, sDeath);
+        assert(sCore.acknowledgeColdStart(30) == smd::SessionStatus::OK);
+        auto so = sCore.openSession(30, 0, 0x04, 0x01);
+        assert(so.status == smd::SessionStatus::ERR_TRANSPORT_TIMEOUT);
+        assert(sCore.getState() == smd::SessionState::UNVERIFIED_BLOCKED);
+        assert(sSub.exitCalls == 1);
+    }
+    std::printf("PASS: Slow OPEN_SESSION timeout sends fire-and-forget EXIT\n");
+
+    std::printf("ALL 10 DAEMON SESSION CORE TESTS PASSED\n");
     return 0;
 }

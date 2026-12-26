@@ -145,35 +145,7 @@ public final class DisplayDecoder {
         }
         int count = payload.length / format.width;
         if (count < 1 || count > format.rows) return result(Status.MALFORMED);
-        List<Row> rows = new ArrayList<>(count);
-        boolean visible = false;
-        for (int i = 0; i < count; i++) {
-            int start = i * format.width;
-            int header0 = payload[start] & 0xFF;
-            int header1 = payload[start + 1] & 0xFF;
-            int end = start + 2;
-            while (end < start + format.width && payload[end] != 0) end++;
-            int len = end - (start + 2);
-            String value;
-            if (len == 0) {
-                value = "";
-            } else {
-                char[] chars = new char[len];
-                for (int j = 0; j < len; j++) {
-                    int b = payload[start + 2 + j] & 0xFF;
-                    if (b < 0x20 || b >= 0x7F) {
-                        chars[j] = '?';
-                        visible = true;
-                    } else {
-                        chars[j] = (char) b;
-                        if (b != 0x20) visible = true;
-                    }
-                }
-                value = new String(chars);
-            }
-            rows.add(new Row(i, header0, header1, value));
-        }
-        return visible ? new Result(Status.DISPLAY, rows, true) : result(Status.NO_UPDATE);
+        return decodeRowsFixed(payload, format.width, count);
     }
 
     /**

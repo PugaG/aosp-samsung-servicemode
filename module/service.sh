@@ -79,8 +79,8 @@ fi
       exit 0
     fi
     if [ -f "$LOG" ]; then
-      log_size="$(wc -c < "$LOG" 2>/dev/null || echo 0)"
-      if [ "$log_size" -ge 262144 ]; then
+      log_size="$(wc -c < "$LOG" 2>/dev/null | tr -d '[:space:]')"
+      if [ "${log_size:-0}" -ge 262144 ] 2>/dev/null; then
         tail -c 65536 "$LOG" > "$LOG.tmp" 2>/dev/null && mv -f "$LOG.tmp" "$LOG"
       fi
     fi

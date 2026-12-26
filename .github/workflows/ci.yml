@@ -10,18 +10,49 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Set up Android SDK (API 35)
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
           packages: "platforms;android-35 build-tools;35.0.0"
+
+      - name: Check version consistency across repo
+        run: |
+          python3 - <<'PY'
+          import json, re
+          def grab(path, pat):
+              with open(path, encoding="utf-8") as f:
+                  m = re.search(pat, f.read(), re.MULTILINE)
+              assert m, f"Version not found in {path} (pattern: {pat})"
+              return m.group(1)
+          versions = {
+              "AndroidManifest.xml": grab("android/app/src/main/AndroidManifest.xml", r'versionName="([^"]+)"'),
+              "ServiceModeActivity.java": grab("android/app/src/main/java/dev/servicemode/aosp/ServiceModeActivity.java", r'APP_VERSION = "([^"]+)"'),
+              "HalProbe.h": grab("daemon/src/HalProbe.h", r'\\"daemonVersion\\":\\"([^"\\]+)'),
+              "servicemoded.cpp": grab("daemon/src/servicemoded.cpp", r'servicemoded: v([0-9.]+)'),
+              "module.prop": grab("module/module.prop", r'^version=v([0-9.]+)$'),
+              "customize.sh": grab("module/customize.sh", r'installed \(v([0-9.]+)'),
+              "update.json": json.load(open("update.json", encoding="utf-8"))["version"].lstrip("v"),
+              "SPEC.md": grab("SPEC.md", r'Current version:\*\* `([^`]+)`'),
+          }
+          codes = {
+              "AndroidManifest.xml": grab("android/app/src/main/AndroidManifest.xml", r'versionCode="([0-9]+)"'),
+              "module.prop": grab("module/module.prop", r'^versionCode=([0-9]+)$'),
+              "update.json": str(json.load(open("update.json", encoding="utf-8"))["versionCode"]),
+              "SPEC.md": grab("SPEC.md", r'versionCode=([0-9]+)'),
+          }
+          print("Versions:", versions)
+          print("VersionCodes:", codes)
+          assert len(set(versions.values())) == 1, f"Version mismatch: {versions}"
+          assert len(set(codes.values())) == 1, f"versionCode mismatch: {codes}"
+          PY
 
       - name: Run C++ daemon unit tests
         run: |

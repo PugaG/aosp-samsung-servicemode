@@ -291,11 +291,13 @@ void onServiceDied(void* /*cookie*/) {
     void* ctx = nullptr;
     bool wasInit = false;
     AIBinder* deadSlots[2] = {nullptr, nullptr};
+    AIBinder_DeathRecipient* recipient = nullptr;
     pthread_mutex_lock(&gState.mutex);
     wasInit = gState.initialized;
     gState.initialized = false;
     cb = gState.diedCb;
     ctx = gState.ctx;
+    recipient = gState.deathRecipient;
     for (int i = 0; i < 2; ++i) {
         deadSlots[i] = gState.slots[i];
         gState.slots[i] = nullptr;
@@ -304,6 +306,9 @@ void onServiceDied(void* /*cookie*/) {
     pthread_mutex_unlock(&gState.mutex);
     for (int i = 0; i < 2; ++i) {
         if (deadSlots[i] != nullptr) {
+            if (recipient != nullptr) {
+                AIBinder_unlinkToDeath(deadSlots[i], recipient, nullptr);
+            }
             AIBinder_decStrong(deadSlots[i]);
         }
     }

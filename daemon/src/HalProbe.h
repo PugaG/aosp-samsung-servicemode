@@ -306,16 +306,19 @@ inline std::string buildProbeJson(bool certPinsConfigured,
 
     // ISehBridge (HIDL or AIDL) does NOT conflict with vendor.sehradiomanager (ISehRadio).
     bool hasLiveHidlBridge = hidlBridgeLive;
-    bool hasHidl = hasLiveHidlBridge || hidlBridgeManifest || hidlRadioLive || hidlRadioManifest;
-    bool hasAidl = aidlSlot1 || aidlSlot2 || aidlBridgeSlot1 || aidlBridgeSlot2
-            || vintf.aidlBridgeManifest || vintf.aidlRadioManifest;
+    bool hasLiveAidlBridge = aidlBridgeSlot1 || aidlBridgeSlot2;
     bool ownerConflict = !hasLiveHidlBridge && !hidlBridgeManifest
-            && !aidlBridgeSlot1 && !aidlBridgeSlot2 && !vintf.aidlBridgeManifest
+            && !hasLiveAidlBridge && !vintf.aidlBridgeManifest
             && !owners.mgrPid.empty();
+    // Match detectPreferredBackend() priority order so Diagnostics and runtime dispatch agree.
     const char* recommendedHal = "none";
-    if (hasLiveHidlBridge || (hasHidl && !hasAidl)) {
+    if (hasLiveHidlBridge) {
         recommendedHal = "hidl";
-    } else if (hasAidl) {
+    } else if (hasLiveAidlBridge || vintf.aidlBridgeManifest) {
+        recommendedHal = "aidl";
+    } else if (hidlRadioLive || hidlBridgeManifest || hidlRadioManifest) {
+        recommendedHal = "hidl";
+    } else if (aidlSlot1 || aidlSlot2 || vintf.aidlRadioManifest) {
         recommendedHal = "aidl";
     }
 
@@ -323,13 +326,13 @@ inline std::string buildProbeJson(bool certPinsConfigured,
             "/data/adb/modules/samsung_servicemode_bridge/lib64/libservicemode_hidl_shim.so");
     bool aidlShimPresent = probeFileExists(
             "/data/adb/modules/samsung_servicemode_bridge/lib64/libservicemode_aidl_shim.so");
-    bool liveSupported = (hidlShimPresent && (hasLshal ? hidlBridgeLive : hidlBridgeManifest))
+    bool liveSupported = (hidlShimPresent && (hidlBridgeLive || hidlBridgeManifest))
             || (aidlShimPresent && (aidlBridgeSlot1 || aidlBridgeSlot2 || vintf.aidlBridgeManifest));
 
     auto tf = [](bool b) { return b ? "true" : "false"; };
     std::string js;
     js.reserve(704);
-    js += "{\"protocolVersion\":1,\"milestone\":\"0.1.5\",\"daemonVersion\":\"0.1.5\",\"model\":\"";
+    js += "{\"protocolVersion\":1,\"milestone\":\"0.2.0\",\"daemonVersion\":\"0.2.0\",\"model\":\"";
     js += jsonEscape(model);
     js += "\",\"device\":\"";
     js += jsonEscape(device);

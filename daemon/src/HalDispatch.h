@@ -7,6 +7,7 @@
 #include <dlfcn.h>
 #include <sys/stat.h>
 
+#include <atomic>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -243,20 +244,20 @@ class SocketClientDeathRegistry final : public IDeathRegistry {
 public:
     bool linkToken(TokenId token) override {
         if (token == kInvalidToken) return false;
-        linkedToken_ = token;
+        linkedToken_.store(token, std::memory_order_release);
         return true;
     }
 
     void unlinkToken(TokenId token) override {
-        if (linkedToken_ == token) {
-            linkedToken_ = kInvalidToken;
-        }
+        TokenId expected = token;
+        (void)linkedToken_.compare_exchange_strong(
+                expected, kInvalidToken, std::memory_order_acq_rel);
     }
 
-    TokenId linkedToken() const { return linkedToken_; }
+    TokenId linkedToken() const { return linkedToken_.load(std::memory_order_acquire); }
 
 private:
-    TokenId linkedToken_ = kInvalidToken;
+    std::atomic<TokenId> linkedToken_{kInvalidToken};
 };
 
 }  // namespace smd

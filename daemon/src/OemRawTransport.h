@@ -139,6 +139,20 @@ public:
         return transact(slotIndex, frame);
     }
 
+    void sendExitBestEffort(int32_t slotIndex, int32_t modeType, int32_t subType) override {
+        std::vector<uint8_t> frame;
+        if (!encoder_.encodeClose(modeType, subType, &frame) || frame.empty()) {
+            return;
+        }
+        int32_t serial = 0;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (radioDied_) return;
+            serial = allocateSerialLocked();
+        }
+        (void)submitter_.submitRaw(slotIndex, serial, frame);
+    }
+
     bool onHidlRawResponse(uint64_t generation,
                            int32_t slotIndex,
                            RawResponseType type,

@@ -17,12 +17,6 @@ public final class ServiceModeMenuParser {
     private static final Pattern COLON_BRACKET_KEY =
             Pattern.compile("^\\s*[A-Za-z0-9 /_-]+:\\s*\\[\\s*([0-9A-Za-z])\\s*]\\s+\\S");
 
-    private static boolean isHex2(String s) {
-        return s.length() == 2
-                && Character.digit(s.charAt(0), 16) >= 0
-                && Character.digit(s.charAt(1), 16) >= 0;
-    }
-
     private static boolean hasHexAlpha(String s) {
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
@@ -140,22 +134,29 @@ public final class ServiceModeMenuParser {
             return mapped.toString();
         }
 
-        // ASCII / hex code mode: split on whitespace or commas
-        String[] tokens = trimmed.split("[\\s,;]+");
-        StringBuilder out = new StringBuilder(tokens.length);
-        for (String tok : tokens) {
+        // ASCII / hex code mode: split on whitespace or commas, and use ONE base per entry
+        // so "0x41 54 54" parses consistently as hex ("ATT") rather than mixing bases ("A66").
+        String[] rawTokens = trimmed.split("[\\s,;]+");
+        boolean useHex = false;
+        for (String tok : rawTokens) {
+            if (tok.isEmpty()) continue;
+            if (tok.startsWith("0x") || tok.startsWith("0X") || hasHexAlpha(tok)) {
+                useHex = true;
+                break;
+            }
+        }
+        StringBuilder out = new StringBuilder(rawTokens.length);
+        for (String tok : rawTokens) {
             if (tok.isEmpty()) continue;
             int code;
             try {
-                if (tok.startsWith("0x") || tok.startsWith("0X")) {
-                    code = Integer.parseInt(tok.substring(2), 16);
-                } else if (isHex2(tok)) {
-                    // Check if user meant hex (contains A-F) vs decimal 2-digit ASCII code (32..99)
-                    if (hasHexAlpha(tok)) {
-                        code = Integer.parseInt(tok, 16);
-                    } else {
-                        code = Integer.parseInt(tok, 10);
+                if (useHex) {
+                    String hexTok = (tok.startsWith("0x") || tok.startsWith("0X"))
+                            ? tok.substring(2) : tok;
+                    if (hexTok.isEmpty()) {
+                        throw new NumberFormatException("empty hex token");
                     }
+                    code = Integer.parseInt(hexTok, 16);
                 } else {
                     code = Integer.parseInt(tok, 10);
                 }

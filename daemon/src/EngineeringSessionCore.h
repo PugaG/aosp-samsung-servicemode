@@ -47,6 +47,7 @@ enum class SessionStatus : int32_t {
     ERR_TRANSPORT_FAILED = 11,
     ERR_TRANSPORT_TIMEOUT = 12,
     ERR_CLIENT_DIED_IN_FLIGHT = 13,
+    ERR_REFRESH_REJECTED = 14,
 };
 
 inline const char* sessionStatusName(SessionStatus s) {
@@ -65,6 +66,7 @@ inline const char* sessionStatusName(SessionStatus s) {
         case SessionStatus::ERR_TRANSPORT_FAILED: return "ERR_TRANSPORT_FAILED";
         case SessionStatus::ERR_TRANSPORT_TIMEOUT: return "ERR_TRANSPORT_TIMEOUT";
         case SessionStatus::ERR_CLIENT_DIED_IN_FLIGHT: return "ERR_CLIENT_DIED_IN_FLIGHT";
+        case SessionStatus::ERR_REFRESH_REJECTED: return "ERR_REFRESH_REJECTED";
     }
     return "ERR_UNKNOWN";
 }
@@ -112,6 +114,9 @@ public:
     virtual TransportResponse sendString(int32_t slotIndex, int32_t modeType, const std::string& input) = 0;
     virtual TransportResponse sendRawFrame(int32_t slotIndex, const std::vector<uint8_t>& frame) = 0;
     virtual TransportResponse closeSession(int32_t slotIndex, int32_t modeType, int32_t subType) = 0;
+    // Fire-and-forget best-effort EXIT sent after timeout or rejected request so the modem
+    // is not left stuck in ServiceMode. Default no-op keeps minimal test mocks compatible.
+    virtual void sendExitBestEffort(int32_t /*slotIndex*/, int32_t /*modeType*/, int32_t /*subType*/) {}
 };
 
 class IDeathRegistry {
@@ -267,6 +272,7 @@ public:
 
         bool needUnlink = false;
         bool needBestEffortClose = false;
+        bool needBestEffortExitNoWait = false;
         SessionStatus outStatus = SessionStatus::OK;
         {
             std::lock_guard<std::mutex> lock(mutex_);
@@ -297,6 +303,7 @@ public:
                     unverifiedReason_ = (tRes.status == TransportStatus::TIMEOUT)
                                             ? UnverifiedReason::TRANSPORT_TIMEOUT
                                             : UnverifiedReason::TRANSPORT_FAILURE;
+                    needBestEffortExitNoWait = true;
                     outStatus = (tRes.status == TransportStatus::TIMEOUT)
                                     ? SessionStatus::ERR_TRANSPORT_TIMEOUT
                                     : SessionStatus::ERR_TRANSPORT_FAILED;
@@ -306,6 +313,8 @@ public:
 
         if (needBestEffortClose) {
             (void)transport_.closeSession(slotIndex, modeType, subType);
+        } else if (needBestEffortExitNoWait) {
+            transport_.sendExitBestEffort(slotIndex, modeType, subType);
         }
         if (needUnlink) {
             deathRegistry_.unlinkToken(clientToken);
@@ -325,7 +334,7 @@ public:
     SessionResult refreshScreen(TokenId clientToken, int64_t sessionGen) {
         return runActiveCommand(clientToken, sessionGen, [&](int32_t slot, int32_t mode) {
             return transport_.refreshScreen(slot, mode);
-        });
+        }, true);
     }
 
     SessionResult sendKey(TokenId clientToken, int64_t sessionGen, int32_t keyCode) {
@@ -352,9 +361,11 @@ public:
             std::lock_guard<std::mutex> lock(mutex_);
             return makeErrLocked(SessionStatus::ERR_INVALID_ARG);
         }
+        const bool isRefresh = (frame.size() == 7 && frame[0] == 0x01 && frame[1] == 0x03
+                                && frame[2] == 0x00 && frame[3] == 0x07 && frame[6] == 0x01);
         return runActiveCommand(clientToken, sessionGen, [&](int32_t slot, int32_t) {
             return transport_.sendRawFrame(slot, frame);
-        });
+        }, isRefresh);
     }
 
     SessionStatus closeSession(TokenId clientToken, int64_t sessionGen) {
@@ -497,7 +508,8 @@ public:
 
 private:
     template <typename Fn>
-    SessionResult runActiveCommand(TokenId clientToken, int64_t sessionGen, Fn&& fn) {
+    SessionResult runActiveCommand(TokenId clientToken, int64_t sessionGen, Fn&& fn,
+                                   bool isRefresh = false) {
         int32_t slot = -1;
         int32_t modeType = 0;
         int32_t subType = 0;
@@ -516,6 +528,7 @@ private:
 
         bool needUnlink = false;
         bool needBestEffortClose = false;
+        bool needBestEffortExitNoWait = false;
         SessionStatus outStatus = SessionStatus::OK;
         {
             std::lock_guard<std::mutex> lock(mutex_);
@@ -539,6 +552,13 @@ private:
                 inFlight_ = false;
                 return {SessionStatus::ERR_INVALID_ARG, state_, sessionGen, UnverifiedReason::NONE,
                         tRes.transportCode, {}};
+            } else if (isRefresh && tRes.status == TransportStatus::FAILED
+                       && tRes.transportCode > 0) {
+                // Explicit RIL rejection of a read-only refresh leaves the modem session intact
+                // so the client can retry once without tearing down ServiceMode.
+                inFlight_ = false;
+                return {SessionStatus::ERR_REFRESH_REJECTED, state_, sessionGen, UnverifiedReason::NONE,
+                        tRes.transportCode, {}};
             } else {
                 state_ = SessionState::UNVERIFIED_BLOCKED;
                 unverifiedReason_ = (tRes.status == TransportStatus::TIMEOUT)
@@ -546,6 +566,7 @@ private:
                                         : UnverifiedReason::TRANSPORT_FAILURE;
                 clearActiveLocked();
                 needUnlink = true;
+                needBestEffortExitNoWait = true;
                 outStatus = (tRes.status == TransportStatus::TIMEOUT)
                                 ? SessionStatus::ERR_TRANSPORT_TIMEOUT
                                 : SessionStatus::ERR_TRANSPORT_FAILED;
@@ -554,6 +575,8 @@ private:
 
         if (needBestEffortClose) {
             (void)transport_.closeSession(slot, modeType, subType);
+        } else if (needBestEffortExitNoWait) {
+            transport_.sendExitBestEffort(slot, modeType, subType);
         }
         if (needUnlink) {
             deathRegistry_.unlinkToken(clientToken);

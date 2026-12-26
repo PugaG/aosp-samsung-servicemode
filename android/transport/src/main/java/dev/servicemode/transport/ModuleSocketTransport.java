@@ -18,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 public final class ModuleSocketTransport implements ServiceModeTransport {
     public static final String SOCKET_PATH = "/dev/servicemode_bridge/sock";
     private static final int TIMEOUT_MS = 5000;
+    private static final int PROBE_TIMEOUT_MS = 15000;
 
     private LocalSocket socket;
     private OutputStream out;
@@ -37,10 +38,12 @@ public final class ModuleSocketTransport implements ServiceModeTransport {
                 if (f.type == BridgeWireProtocol.MSG_IND_EVENT) {
                     notifyIndication(f.slot & 0xFF, f.payload);
                 } else {
+                    closeQuietly();
                     break;
                 }
             }
         } catch (IOException ignored) {
+            closeQuietly();
         }
     }
 
@@ -60,6 +63,7 @@ public final class ModuleSocketTransport implements ServiceModeTransport {
     public synchronized ProbeResult probe() {
         try {
             ensureConnected();
+            socket.setSoTimeout(PROBE_TIMEOUT_MS);
             out.write(BridgeWireProtocol.encode(
                     BridgeWireProtocol.MSG_HELLO_REQ, BridgeWireProtocol.SLOT_NONE, null));
             out.flush();
@@ -92,6 +96,10 @@ public final class ModuleSocketTransport implements ServiceModeTransport {
             closeQuietly();
             return new ProbeResult(false, "Module", "unknown", "none",
                     "Socket inactive (" + e.getMessage() + ")", "");
+        } finally {
+            if (socket != null) {
+                try { socket.setSoTimeout(TIMEOUT_MS); } catch (IOException ignored) {}
+            }
         }
     }
 

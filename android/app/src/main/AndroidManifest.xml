@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="dev.servicemode.aosp"
-    android:versionCode="6"
-    android:versionName="0.1.5">
+    android:versionCode="8"
+    android:versionName="0.2.0">
 
     <!-- Zero INTERNET permission. Zero root requests. -->
-    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35" />
+    <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35" />
 
     <application
         android:allowBackup="false"
@@ -18,6 +18,7 @@
         <activity
             android:name=".ServiceModeActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:screenOrientation="unspecified">
             <intent-filter>

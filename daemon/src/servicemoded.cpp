@@ -35,6 +35,9 @@ void onSignal(int) {
 
 bool readExact(int fd, int serverFd, uint8_t* dst, size_t n, int timeoutMs) {
     size_t got = 0;
+    const auto hasDeadline = (timeoutMs >= 0);
+    const auto deadline = std::chrono::steady_clock::now()
+            + std::chrono::milliseconds(hasDeadline ? timeoutMs : 0);
     while (got < n && !gStop.load()) {
         struct pollfd pfds[2] {};
         pfds[0].fd = fd;
@@ -45,12 +48,16 @@ bool readExact(int fd, int serverFd, uint8_t* dst, size_t n, int timeoutMs) {
             pfds[1].events = POLLIN;
             nfds = 2;
         }
-        int stepMs = (timeoutMs < 0) ? 500 : (timeoutMs < 500 ? timeoutMs : 500);
+        int stepMs = 500;
+        if (hasDeadline) {
+            auto remainMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    deadline - std::chrono::steady_clock::now()).count();
+            if (remainMs <= 0) return false;
+            stepMs = (remainMs < 500) ? static_cast<int>(remainMs) : 500;
+        }
         int rc = poll(pfds, nfds, stepMs);
         if (rc == 0) {
-            if (timeoutMs < 0) continue;
-            timeoutMs -= stepMs;
-            if (timeoutMs <= 0) return false;
+            if (hasDeadline && std::chrono::steady_clock::now() >= deadline) return false;
             continue;
         }
         if (rc < 0) {
@@ -206,7 +213,12 @@ bool writeVecNonBlocking(int fd, const uint8_t* hdr, size_t hdrLen,
 
 bool readFrame(int fd, int serverFd, smd::Frame* out, int timeoutMs = 15000) {
     uint8_t hdr[smd::kHeaderBytes];
-    if (!readExact(fd, serverFd, hdr, smd::kHeaderBytes, timeoutMs)) return false;
+    // Wait indefinitely only for the first byte (idle between requests); once a frame
+    // starts arriving, bound the remaining header and payload reads to prevent a stalled
+    // client from holding the single-client socket forever.
+    if (!readExact(fd, serverFd, hdr, 1, timeoutMs)) return false;
+    const int bodyTimeoutMs = (timeoutMs < 0) ? 5000 : timeoutMs;
+    if (!readExact(fd, serverFd, hdr + 1, smd::kHeaderBytes - 1, bodyTimeoutMs)) return false;
     if (hdr[0] != smd::kMagic || hdr[1] != smd::kVersion) return false;
     uint32_t len = smd::readLe32(hdr + 4);
     if (len > smd::kMaxPayloadBytes) return false;
@@ -215,7 +227,7 @@ bool readFrame(int fd, int serverFd, smd::Frame* out, int timeoutMs = 15000) {
     out->type = static_cast<smd::MsgType>(hdr[2]);
     out->slot = hdr[3];
     out->payload.resize(len);
-    if (len > 0 && !readExact(fd, serverFd, out->payload.data(), len, timeoutMs)) {
+    if (len > 0 && !readExact(fd, serverFd, out->payload.data(), len, bodyTimeoutMs)) {
         return false;
     }
     return true;
@@ -271,6 +283,7 @@ smd::ErrCode mapSessionStatusToWireError(smd::SessionStatus st) {
         case smd::SessionStatus::ERR_NO_ACTIVE_SESSION:
         case smd::SessionStatus::ERR_NOT_OWNER:
         case smd::SessionStatus::ERR_STALE_GEN:
+        case smd::SessionStatus::ERR_REFRESH_REJECTED:
             return smd::ErrCode::BAD_FRAME;
         case smd::SessionStatus::ERR_UNVERIFIED_BLOCKED:
         case smd::SessionStatus::ERR_COLD_START_REQUIRED:
@@ -388,6 +401,7 @@ void handleClient(int fd,
         uint8_t rspHdr[smd::kHeaderBytes];
         std::vector<uint8_t> rspBody;
         bool useVec = false;
+        int activateSlotAfterWrite = -1;
         switch (req.type) {
             case smd::MsgType::HELLO_REQ: {
                 auto snap = core.getSnapshot();
@@ -437,7 +451,11 @@ void handleClient(int fd,
                     shimAttached = false;
                     backend = detectPreferredBackend();
                     submitter.setBackend(backend);
-                    (void)core.resetAfterRadioRestart();
+                    if (!core.resetAfterRadioRestart()) {
+                        rsp = smd::encodeErrorFrame(
+                                smd::ErrCode::BUSY, req.slot, "radio_reset_in_progress");
+                        break;
+                    }
                     std::fprintf(stderr, "servicemoded: recycled radio generation=%llu\n",
                                  static_cast<unsigned long long>(shimCtx.radioGen));
                 }
@@ -497,10 +515,9 @@ void handleClient(int fd,
                         subType);
                 if (res.status == smd::SessionStatus::OK) {
                     activeGen = res.sessionGen;
-                    {
-                        std::lock_guard<std::mutex> lock(shimCtx.writeMutex);
-                        shimCtx.activeClientSlot = static_cast<int>(req.slot);
-                    }
+                    // Enable indication forwarding only AFTER OPEN_SESSION's FRAME_EVENT
+                    // is written, under the same writeMutex lock.
+                    activateSlotAfterWrite = static_cast<int>(req.slot);
                     logFrameHeader("open_rsp", req.slot, res.payload);
                     rspHdr[0] = smd::kMagic;
                     rspHdr[1] = smd::kVersion;
@@ -522,9 +539,14 @@ void handleClient(int fd,
                         }
                     }
                     std::string msg = smd::sessionStatusName(res.status);
+                    if (res.transportCode > 0) {
+                        msg += ":code=" + std::to_string(res.transportCode);
+                    }
                     if (!submitter.lastError().empty()) {
                         msg += ":" + submitter.lastError();
                     }
+                    std::fprintf(stderr, "servicemoded: open failed slot=%u %s\n",
+                                 req.slot, msg.c_str());
                     rsp = smd::encodeErrorFrame(
                             mapSessionStatusToWireError(res.status), req.slot, msg);
                 }
@@ -537,7 +559,8 @@ void handleClient(int fd,
                     break;
                 }
                 auto snap = core.getSnapshot();
-                if (snap.activeSlot != static_cast<int32_t>(req.slot)) {
+                if (snap.state == smd::SessionState::ACTIVE &&
+                    snap.activeSlot != static_cast<int32_t>(req.slot)) {
                     rsp = smd::encodeErrorFrame(
                             smd::ErrCode::BAD_FRAME, req.slot, "slot_mismatch");
                     break;
@@ -565,9 +588,14 @@ void handleClient(int fd,
                         }
                     }
                     std::string msg = smd::sessionStatusName(res.status);
+                    if (res.transportCode > 0) {
+                        msg += ":code=" + std::to_string(res.transportCode);
+                    }
                     if (!submitter.lastError().empty()) {
                         msg += ":" + submitter.lastError();
                     }
+                    std::fprintf(stderr, "servicemoded: send_raw failed slot=%u %s\n",
+                                 req.slot, msg.c_str());
                     rsp = smd::encodeErrorFrame(
                             mapSessionStatusToWireError(res.status), req.slot, msg);
                 }
@@ -628,6 +656,9 @@ void handleClient(int fd,
                     : writeAll(fd, rsp.data(), rsp.size());
             if (!ok) {
                 break;
+            }
+            if (activateSlotAfterWrite >= 0) {
+                shimCtx.activeClientSlot = activateSlotAfterWrite;
             }
         }
     }
@@ -749,7 +780,7 @@ int main(int argc, char** argv) {
     shimCtx.core = &sessionCore;
     shimCtx.radioGen = 1;
 
-    std::fprintf(stderr, "servicemoded: v0.1.5 listening on %s (certs=%s, hal=%s)\n",
+    std::fprintf(stderr, "servicemoded: v0.2.0 listening on %s (certs=%s, hal=%s)\n",
                  sockPath.c_str(),
                  auth.hasPinnedCerts() ? "pinned" : "none",
                  smd::halBackendName(submitter.backend()));

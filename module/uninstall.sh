@@ -5,7 +5,11 @@ if [ -f "$PIDFILE" ]; then
   SUP_PID="$(cat "$PIDFILE" 2>/dev/null || true)"
   if [ -n "$SUP_PID" ]; then
     case "$(cat "/proc/$SUP_PID/comm" 2>/dev/null || true)" in
-      sh|mksh|ash|busybox) kill "$SUP_PID" 2>/dev/null || true ;;
+      sh|mksh|ash|busybox)
+        if tr '\0' ' ' < "/proc/$SUP_PID/cmdline" 2>/dev/null | grep -qE "samsung_servicemode_bridge|service\.sh"; then
+          kill "$SUP_PID" 2>/dev/null || true
+        fi
+        ;;
     esac
   fi
 fi
